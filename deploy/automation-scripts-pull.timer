@@ -1,0 +1,11 @@
+[Unit]
+Description=Check GHCR for a new signed automation-scripts release
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+RandomizedDelaySec=2min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

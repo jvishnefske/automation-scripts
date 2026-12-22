@@ -1,0 +1,23 @@
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+extend-exclude = ["wildapricot_api", "mcp_api", "pydiscourse"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "S", "I", "UP", "DTZ", "C4", "SIM", "PIE", "RET"]
+
+[tool.ruff.format]
+quote-style = "preserve"
+
+[tool.ruff.lint.per-file-ignores]
+# pytest's assert statement is how tests check results.
+"tests/**" = ["S101"]
+"tests_integration/**" = ["S101"]
+"fuzz/**" = ["S101"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::DeprecationWarning"]
+
+[tool.bandit]
+exclude_dirs = ["wildapricot_api"]

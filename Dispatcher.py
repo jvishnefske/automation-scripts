@@ -1,79 +1,77 @@
+#!/usr/bin/env python3
+"""Long-running scheduler that runs the automation scripts and mails the admin on failures."""
+
 import logging
-import mailer
-import configparser
-from datetime import datetime
-import os, sys, traceback
+import signal
+import sys
+import traceback
 
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED
 from apscheduler.schedulers.blocking import BlockingScheduler
-from apscheduler.events import *
 
-from mailer import MailBot
+from automationscript import mailer_from_config
+from automationscript.config import enter_install_directory, load_config
 
-start_time = datetime.now()
-config = configparser.SafeConfigParser()
-config.read('config.ini')
-os.chdir(config.get('files','installDirectory'))
+log = logging.getLogger("dispatcher")
 
-mailer = MailBot(config.get('email','username'), config.get('email','password'), config.get('email','server'), config.get('email','port'))
-mailer.setDisplayName(config.get('email', 'displayName'))
-mailer.setAdminAddress(config.get('email', 'adminAddress'))
-
-try:
-    #import scripts to run
-    #import test
-    import WaiverCheck
-    import SendClassFollowup
-    import RegistrationMonitor
-    import ArchiveInactive
-    import SyncDiscourseGroups
-
-    print("Scripts imported")
-
-    waiver_check = WaiverCheck.ChildScript('Waiver Check')
-    class_followup = SendClassFollowup.ChildScript('Class Followup')
-    registration_monitor = RegistrationMonitor.ChildScript('Registration Monitor')
-    archiver = ArchiveInactive.ChildScript('Archiver')
-    discourse_sync = SyncDiscourseGroups.ChildScript('Discourse Sync')
-
-    message = "Dispatcher started"
-    mailer.send([config.get('email', 'adminAddress')], "Dispatcher script has restarted!", message)
-
-except Exception as e:
-    message = traceback.format_exc()
-    mailer.send([config.get('email', 'adminAddress')], "Dispatcher script has crashed!", message)
-    sys.exit()
+# (module, display name, trigger, trigger arguments)
+JOBS = (
+    ("WaiverCheck", "Waiver Check", "interval", {"minutes": 60}),
+    ("RegistrationMonitor", "Registration Monitor", "interval", {"minutes": 10}),
+    ("SendClassFollowup", "Class Followup", "cron", {"hour": 12}),
+    ("ArchiveInactive", "Archiver", "cron", {"hour": 1}),
+    ("SyncDiscourseGroups", "Discourse Sync", "cron", {"hour": 4}),
+)
 
 
-def result_listener(event):
-    if event.exception:
-        #if a job crashes, send an email
-        print('The job crashed :(')
-        print(event)
-        # print(event.exception)
-        # print(event.traceback)
-        message = "The following exception was thrown:\r\n\r\n" + str(event.exception) + "\r\n\r\n" + event.traceback
-        mailer.send([config.get('email', 'adminAddress')], "A script has crashed!", message)
-    else:
-        #if a job doesn't crash, do nothing?
-        print('The job worked :)')
-        # print(event.retval)
+def notify(mailer, config, subject, message):
+    try:
+        mailer.send([config.get("email", "adminAddress")], subject, message)
+    except Exception:
+        log.exception("Could not send the '%s' notification", subject)
 
-#set up scheduler
-scheduler = BlockingScheduler()
-scheduler.add_listener(result_listener, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
 
-#add jobs to scheduler
-# print('adding test job')
-# test_job = scheduler.add_job(test.Run, 'interval', seconds=5, id='waiver_check_job')
-# print('finished adding test job')
-job1=scheduler.add_job(waiver_check.Run, 'interval', minutes=60)
-job2=scheduler.add_job(registration_monitor.Run, 'interval', minutes=10)
-job3=scheduler.add_job(class_followup.Run, 'cron', hour=12)
-job4=scheduler.add_job(archiver.Run, 'cron', hour=1)
-job4=scheduler.add_job(discourse_sync.Run, 'cron', hour=4)
-# print(job1)
-# print(job2)
+def make_listener(mailer, config):
+    def result_listener(event):
+        if event.exception:
+            log.error("Job %s crashed: %s", event.job_id, event.exception)
+            message = f"The following exception was thrown:\r\n\r\n{event.exception}\r\n\r\n{event.traceback}"
+            notify(mailer, config, "A script has crashed!", message)
+        else:
+            log.info("Job %s finished", event.job_id)
 
-#start scheduler
-print('starting scheduler')
-scheduler.start()
+    return result_listener
+
+
+def build_scheduler(config, mailer, import_module=__import__, scheduler_factory=BlockingScheduler):
+    """Create every script and register its job; returns the configured scheduler."""
+    scheduler = scheduler_factory(timezone=config.get("script", "timezone", fallback="America/Chicago"))
+    scheduler.add_listener(make_listener(mailer, config), EVENT_JOB_EXECUTED | EVENT_JOB_ERROR)
+    for module_name, name, trigger, trigger_args in JOBS:
+        script = import_module(module_name).ChildScript(name, config=config)
+        scheduler.add_job(
+            script.Run, trigger, id=module_name, name=name, coalesce=True, max_instances=1, **trigger_args
+        )
+    return scheduler
+
+
+def main():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    config = load_config()
+    enter_install_directory(config)
+    mailer = mailer_from_config(config)
+    try:
+        scheduler = build_scheduler(config, mailer)
+    except Exception:
+        notify(mailer, config, "Dispatcher script has crashed!", traceback.format_exc())
+        log.exception("Dispatcher failed to start")
+        return 1
+    notify(mailer, config, "Dispatcher script has restarted!", "Dispatcher started")
+    signal.signal(signal.SIGTERM, lambda *_: scheduler.shutdown(wait=False))
+    log.info("starting scheduler")
+    scheduler.start()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
