@@ -1,83 +1,84 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
+"""E-mail a survey link to everyone who checked in to a class during the past week."""
 
-from automationscript import Script
+import logging
+import os
+from datetime import datetime, timedelta
+from urllib.parse import quote_plus
 
-from datetime import datetime
-from datetime import timedelta
-# from dateutil import tz
-
+from automationscript import Script, connect_wild_apricot
+from automationscript.config import state_path
 from wildapricot_api import WaApiClient
-# from database import Database
 
-import urllib
+log = logging.getLogger(__name__)
+
+SURVEY_URL = (
+    "https://docs.google.com/forms/d/e/1FAIpQLSew_pFQ26mvqMUUWUHFsVZHWikXuAsuupSNVmhJv3kvYxHbDw/"
+    "viewform?entry.1220350320="
+)
+WA_DATE = "%Y-%m-%dT%H:%M:%S%z"
+
+
+def survey_link(event_name):
+    return SURVEY_URL + quote_plus(event_name)
+
+
+def registration_info(registrant):
+    info = {field["SystemCode"]: field["Value"] for field in registrant.get("RegistrationFields", [])}
+    info["Id"] = registrant["Id"]
+    return info
 
 
 class ChildScript(Script):
-	def SendSurveys(self):
-		processed_ids = self.ReadProcessedIDs()
-		print(processed_ids)
-		start_date = (datetime.now() - timedelta(days=7)).replace(hour=0, minute=0, second=0)
-		end_date = (datetime.now() - timedelta(days=1)).replace(hour=23, minute=59, second=59)
-		print(start_date.strftime("%Y-%m-%dT%H:%M:%S%z"))
-		print(end_date.strftime("%Y-%m-%dT%H:%M:%S%z"))
-		events = self.WA_API.GetEventsByDate(start_date.strftime("%Y-%m-%dT%H:%M:%S%z"), end_date.strftime("%Y-%m-%dT%H:%M:%S%z"))
-		for event in events:
-			encoded_name = urllib.parse.quote_plus(event["Name"])
-			survey_link = "https://docs.google.com/forms/d/e/1FAIpQLSew_pFQ26mvqMUUWUHFsVZHWikXuAsuupSNVmhJv3kvYxHbDw/viewform?entry.1220350320=%s" % (encoded_name)
-			
-			attended_registrants = self.WA_API.GetRegistrantsByEventID(event["Id"], checked_in=True)
-			template = open(self.config.get('files', 'classSurveyRequest'), 'r')
+    def Setup(self):
+        self.mailer.setDisplayName("MakeICT Events")
+        self.mailer.setFromAddress("events-monitor@makeict.org")
+        self.WA_API = connect_wild_apricot(WaApiClient(), self.config.get("api", "key"))
+        self.processed_filename = state_path(self.config, "followup_processed.txt")
 
-			reg_info = []
-			for r in attended_registrants:
-				flattened_reg_fields = {field["SystemCode"]:field["Value"] for field in r['RegistrationFields']}
-				flattened_reg_fields['Id'] = r['Id']
-				print(r['Id'])
-				reg_info.append(flattened_reg_fields)
-			
-			for reg in reg_info:
-				if not reg['Email']:
-					print("Email is missing from registration!")
-					continue
-				if reg['Id'] in processed_ids:
-					print("This registration has already been processed!")
-					continue
-				# for field in reg:
-				# 	print(field, reg[field])
-				print(reg['Email'])
-				replacements =  {
-					'FirstName':reg['FirstName'], 
-					'EventName':event['Name'].strip(),
-					'SurveyLink':survey_link,
-					# 'EventDate':event['Startdate'].strftime(self.time_format_string),
-				}
-				self.mailer.SendTemplate(reg['Email'], template, replacements, test=self.config.getboolean("script","debug"))
-				self.WriteProcessedID(reg['Id'])
-				print(event["Name"])
-				print(survey_link)
+    def WriteProcessedID(self, registration_id):
+        with open(self.processed_filename, "a") as f:
+            f.write(f"{int(registration_id)}\n")
 
+    def ReadProcessedIDs(self):
+        if not os.path.exists(self.processed_filename):
+            return set()
+        with open(self.processed_filename) as f:
+            return {int(line) for line in (raw.strip() for raw in f) if line.isdigit()}
 
-	def WriteProcessedID(self, id):
-		with open(self.processed_filename, 'a') as f:
-			f.write(str(id) + '\n')
+    def SendSurveys(self, now=None):
+        now = now or datetime.now().astimezone()
+        processed_ids = self.ReadProcessedIDs()
+        start_date = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0)
+        end_date = (now - timedelta(days=1)).replace(hour=23, minute=59, second=59)
+        with open(self.config.get("files", "classSurveyRequest")) as handle:
+            template = handle.read()
+        sent = 0
+        for event in self.WA_API.GetEventsByDate(start_date.strftime(WA_DATE), end_date.strftime(WA_DATE)) or []:
+            link = survey_link(event["Name"])
+            attended = self.WA_API.GetRegistrantsByEventID(event["Id"], checked_in=True) or []
+            for reg in (registration_info(r) for r in attended):
+                if not reg.get("Email"):
+                    log.info("Registration %s has no e-mail address", reg["Id"])
+                    continue
+                if reg["Id"] in processed_ids:
+                    continue
+                replacements = {
+                    "FirstName": reg.get("FirstName", ""),
+                    "EventName": event["Name"].strip(),
+                    "SurveyLink": link,
+                }
+                self.mailer.SendTemplate(reg["Email"], template, replacements, test=self.debug)
+                self.WriteProcessedID(reg["Id"])
+                processed_ids.add(reg["Id"])
+                sent += 1
+        log.info("Sent %d class surveys", sent)
+        return sent
 
+    def Run(self):
+        self.SendSurveys()
 
-	def ReadProcessedIDs(self):
-		with open(self.processed_filename, 'r') as f:
-			id_list = [int(line.rstrip('\n')) for line in f]
-		return id_list
-
-	def Setup(self):
-		self.mailer.setDisplayName("MakeICT Events")
-		self.mailer.setFromAddress("events-monitor@makeict.org")
-		self.WA_API = WaApiClient()        
-		while(not self.WA_API.ConnectAPI(self.config.get('api','key'))):
-			time.sleep(5)
-		self.processed_filename = "followup_processed.txt"
-
-	def Run(self):
-		self.SendSurveys()
 
 if __name__ == "__main__":
-	s = ChildScript("Class Followup Sender")
-	s.RunAndNotify()
+    logging.basicConfig(level=logging.INFO)
+    ChildScript("Class Followup Sender").RunAndNotify()

@@ -3,15 +3,20 @@ name = "pypi"
 url = "https://pypi.org/simple"
 verify_ssl = true
 
-[dev-packages]
-pylint = "*"
-
 [packages]
-python-dateutil = "*"
-mysqlclient = "*"
-apscheduler = "*"
-smartwaiver-sdk = "*"
-pydiscourse = "*"
+apscheduler = "~=3.11"
+pydiscourse = "~=1.7"
+pymysql = "~=1.2"
+pytz = "*"
+requests = "~=2.34"
+tzdata = "*"
+
+[dev-packages]
+bandit = "*"
+pip-audit = "*"
+pytest = "*"
+pytest-cov = "*"
+ruff = "*"
 
 [requires]
-python_version = "3.7"
+python_version = "3.12"

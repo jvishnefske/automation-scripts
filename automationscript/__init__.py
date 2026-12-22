@@ -1,70 +1,63 @@
-#!/usr/bin/python3
+"""Base class for the scheduled automation scripts run by Dispatcher.py."""
 
-import logging, time, traceback, os
-from datetime import datetime
-# from datetime import timedelta
-# from dateutil import tz
-# import urllib
-import configparser
-# import MySQLdb
+import logging
+import time
+from datetime import UTC, datetime
 
-# from WildApricotAPI.WildApricotAPI import WaApiClient
+from automationscript.config import enter_install_directory, load_config
 from mailer import MailBot
-# from database import Database
+
+log = logging.getLogger(__name__)
 
 
-class Script(object):
-	'''An automation script template '''
-	def __init__(self, name):
-		self.name = name
-		self.start_time = datetime.now()
-		self.config = configparser.SafeConfigParser()
-		self.config.read('config.ini')
-		os.chdir(self.config.get('files','installDirectory'))
+def mailer_from_config(config):
+    mailer = MailBot(
+        config.get("email", "username"),
+        config.get("email", "password"),
+        config.get("email", "server"),
+        config.getint("email", "port"),
+    )
+    mailer.setDisplayName(config.get("email", "displayName", fallback=None))
+    mailer.setAdminAddress(config.get("email", "adminAddress", fallback=None))
+    return mailer
 
-		self.mailer = MailBot(self.config.get('email','username'), self.config.get('email','password'), self.config.get('email','server'), self.config.get('email','port'))
-		self.mailer.setDisplayName(self.config.get('email', 'displayName'))
-		self.mailer.setAdminAddress(self.config.get('email', 'adminAddress'))
 
-		# db = Database(self.config.get('database','name'),self.config.get('database','username'),self.config.get('database','password'))
-		# current_db = db.GetAll()
+def connect_wild_apricot(api, key, attempts=5, delay=5.0, sleep=time.sleep):
+    """Authenticate ``api`` with ``key``, retrying a few times; raise if it never succeeds."""
+    for attempt in range(1, attempts + 1):
+        if api.ConnectAPI(key):
+            return api
+        log.warning("Wild Apricot authentication failed (attempt %d of %d)", attempt, attempts)
+        if attempt < attempts:
+            sleep(delay)
+    raise ConnectionError("could not authenticate with the Wild Apricot API")
 
-		self.Setup()
 
-	def LogDebug(self, message):
-		logging.debug(message)
+class Script:
+    """An automation script template: subclasses implement Setup() and Run()."""
 
-	def LogInfo(self, message):
-		logging.info(message)
+    def __init__(self, name, config=None):
+        self.name = name
+        self.start_time = datetime.now(UTC)
+        self.config = config if config is not None else load_config()
+        enter_install_directory(self.config)
+        self.mailer = mailer_from_config(self.config)
+        self.Setup()
 
-	def LogError(self, message):
-		logging.error(message)
+    @property
+    def debug(self):
+        return self.config.getboolean("script", "debug", fallback=False)
 
-	def LogWarn(self, message):
-		logging.warn(message)
+    def RunAndNotify(self):
+        try:
+            self.Run()
+        except Exception:
+            log.exception("The script '%s' crashed", self.name)
+            raise
+        log.info("The script '%s' ran successfully", self.name)
 
-	def RunAndNotify(self):
-		try:
-			self.Run()
+    def Setup(self):
+        """Hook for subclasses; runs once when the script is created."""
 
-		except Exception as e:
-			message = "The following exception was thrown:\r\n\r\n" + str(e) + "\r\n\r\n" + traceback.format_exc()
-			# self.mailer.send([self.config.get('email', 'adminAddress')], self.name + " has crashed!", message)
-			raise
-
-		else:
-			message = "The script '%s' ran successfully" % (self.name)
-			# self.mailer.send([self.config.get('email', 'adminAddress')], self.name + " ran successfully", message)
-
-	def Setup(self):
-		pass
-
-	def Run(self):
-		pass
-
-# class ChildScript(Script):
-# 	def Run(self):
-# 		assert 1==2, "I'm bad at numbers" 
-
-# s = ChildScript("Test Script")
-# s.RunAndNotify()
+    def Run(self):
+        """Hook for subclasses; runs on every scheduled invocation."""
