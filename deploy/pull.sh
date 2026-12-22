@@ -78,10 +78,11 @@ for src in "$bundle"/*.container "$bundle"/*.network "$bundle"/*.volume; do
         install -m 0644 "$staged" "$QUADLET_DIR/$name"
         changed=1
     fi
-    case "$name" in
-        *.container) set -- "$@" "${name%.container}.service" ;;
-        *) ;;
-    esac
+    unit="${name%.container}"
+    # Timer-driven (oneshot) services run on their schedule, not on every deploy.
+    if [ "$unit" != "$name" ] && [ ! -f "$bundle/$unit.timer" ]; then
+        set -- "$@" "$unit.service"
+    fi
 done
 
 for src in "$bundle"/*.service "$bundle"/*.timer; do
@@ -99,8 +100,10 @@ fi
 
 if [ "$changed" = "1" ]; then
     systemctl daemon-reload
-    # One call so systemd orders the units (migrations before the web service, etc.).
-    systemctl restart "$@"
+    if [ "$#" -gt 0 ]; then
+        # One call so systemd orders the units (migrations before the web service, etc.).
+        systemctl restart "$@"
+    fi
 fi
 
 printf '%s\n' "$current" > "$STATE_DIR/installed"
