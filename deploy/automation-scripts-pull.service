@@ -1,0 +1,8 @@
+[Unit]
+Description=Pull, verify and install the signed automation-scripts deploy bundle
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/makeict/automation-scripts-pull.sh

@@ -1,32 +1,56 @@
-import smtplib
-import imaplib
+"""Small SMTP helper used by the automation scripts."""
 
-class MailBot():
+import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
+from email.utils import formataddr
+
+log = logging.getLogger(__name__)
+
+TEMPLATE_SEPARATOR = "----"
+SMTP_TIMEOUT = 60
+
+
+def single_line(value):
+    """Header values must not contain line breaks (header injection)."""
+    return " ".join(str(value).splitlines()).strip()
+
+
+def render_template(template_text, replacements):
+    """Fill a ``subject----body`` template; return ``(subject, body)``."""
+    text = template_text.format(**replacements)
+    subject, sep, body = text.partition(TEMPLATE_SEPARATOR)
+    if not sep:
+        raise ValueError("email template has no '----' separator between subject and body")
+    return single_line(subject), body
+
+
+class MailBot:
     def __init__(self, email, password, address, port):
         self.email = email
         self.password = password
         self.address = address
-        self.port = port
+        self.port = int(port)
         self.server = None
         self.display_name = None
         self.from_address = None
         self.admin_address = None
 
     def connect(self):
-        self.server = smtplib.SMTP_SSL(self.address, self.port)
-        print("Mail connect:", self.server.connect(self.address, self.port))
+        context = ssl.create_default_context()
+        self.server = smtplib.SMTP_SSL(self.address, self.port, context=context, timeout=SMTP_TIMEOUT)
         self.server.ehlo()
-        #self.server.starttls()
         self.server.login(self.email, self.password)
-        print("Mail Server:", self.server)
-        assert not self.server == None, "Could not connect to mail server"
 
     def disconnect(self):
+        if self.server is None:
+            return
         try:
             self.server.quit()
-            self.server = None
         except smtplib.SMTPServerDisconnected:
-            pass
+            log.debug("SMTP server already disconnected")
+        self.server = None
 
     def setDisplayName(self, name):
         self.display_name = name
@@ -37,65 +61,37 @@ class MailBot():
     def setAdminAddress(self, addr):
         self.admin_address = addr
 
-    def send(self, to_addrs, subj, body, test=False):
-        print("Sending mail")
-        if not self.display_name:
-            from_field = self.email if not self.from_address else self.from_address
-        else:
-            from_field = '"%s" <%s>' % (self.display_name, self.email if not self.from_address else self.from_address)
+    def build_message(self, to_addrs, subj, body):
+        sender = self.from_address or self.email
+        msg = EmailMessage()
+        msg["From"] = formataddr((single_line(self.display_name), sender)) if self.display_name else sender
+        msg["To"] = ", ".join(single_line(addr) for addr in to_addrs)
+        msg["Subject"] = single_line(subj)
+        msg.set_content(body)
+        return msg
 
-        if not type(to_addrs) == list:
+    def send(self, to_addrs, subj, body, test=False):
+        if not isinstance(to_addrs, list):
             to_addrs = [to_addrs]
         if test:
             to_addrs = [self.admin_address]
-        # else:
-        #     to_addrs.append(self.admin_address)
-
-        msg = "\r\n".join([
-            "From: " + from_field,
-            "To: " + ",".join(to_addrs),
-            "Subject: " + subj,
-            "",
-            body
-        ])
-        if self.server == None:
-            print("Connecting")
+        msg = self.build_message(to_addrs, subj, body)
+        if self.server is None:
             self.connect()
         try:
-            # if self.admin_address:
-            #   to_addrs.append(self.admin_address)
-            self.server.sendmail(self.email, to_addrs, msg)
-            return True
-        except smtplib.SMTPSenderRefused:
-            try:
-                print("\n====SMTP Sender Refused====\n")
-                self.disconnect()
-                self.connect()
-                self.server.sendmail(self.email, to_addrs, msg)
-                return True
-            except smtplib.SMTPSenderRefused as e:
-                raise e
-                return False
-
+            self.server.send_message(msg, from_addr=self.email, to_addrs=to_addrs)
+        except (smtplib.SMTPSenderRefused, smtplib.SMTPServerDisconnected):
+            log.warning("SMTP session was dropped; reconnecting once")
+            self.disconnect()
+            self.connect()
+            self.server.send_message(msg, from_addr=self.email, to_addrs=to_addrs)
+        return True
 
     def SendTemplate(self, to_address, template, replacements, test=False):
-        template.seek(0)
-        t = template.read().format(**replacements)
-        subject = t.split('----')[0]
-        message = t.split('----')[1]
-        self.send(to_address, subject , message, test)
-
-    def check(self):
-        mail = imaplib.IMAP4_SSL('imap.gmail.com')
-        mail.login(self.email, self.password)
-        mail.list()
-        mail.select('inbox')
-        typ, data = mail.search(None, '(SUBJECT "test")')
-        for num in data[0].split():
-           typ, data = mail.fetch(num, '(RFC822)')
-           print('Message %s\n%s\n' % (num, data[0][1]))
-        mail.close()
-
-        #need to add some stuff in here
-
-        mail.logout()
+        """Send a ``subject----body`` template (text, or an open file) to ``to_address``."""
+        if hasattr(template, "read"):
+            template.seek(0)
+            template = template.read()
+        subject, body = render_template(template, replacements)
+        self.send(to_address, subject, body, test)
+        return subject

@@ -1,134 +1,114 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
+"""Keep the Discourse ``MakeICT_Members`` group in step with active Wild Apricot members."""
 
+import logging
 import time
 
-from wildapricot_api import WaApiClient
 from pydiscourse import DiscourseClient
 from pydiscourse.exceptions import DiscourseClientError
 
-from automationscript import Script
+from automationscript import Script, connect_wild_apricot
+from waiver_matching import contact_emails, normalize_email
+from wildapricot_api import WaApiClient
+
+log = logging.getLogger(__name__)
+
+MEMBER_LEVELS = frozenset(
+    {
+        "Monthly",
+        "6 Months",
+        "12 Months",
+        "Monthly (grandfathered)",
+        "6 months (grandfathered)",
+        "12 months (grandfathered)",
+        "Scholarship (monthly)",
+        "Scholarship (6 months)",
+        "Scholarship (12 months)",
+        "36 months",
+        "60 months",
+    }
+)
+GROUP_NAME = "MakeICT_Members"
+
+
+def is_active_member(contact):
+    level = contact.get("MembershipLevel") or {}
+    return (
+        level.get("Name") in MEMBER_LEVELS
+        and contact.get("Status") == "Active"
+        and bool(contact.get("MembershipEnabled"))
+    )
+
+
+def index_contacts_by_email(wa_contacts):
+    """Map every normalised address to the contacts that carry it."""
+    index = {}
+    for contact in wa_contacts or []:
+        for email in contact_emails(contact):
+            index.setdefault(email, []).append(contact)
+    return index
+
+
+def contacts_for_user(index, emails):
+    found = []
+    for email in emails:
+        for contact in index.get(normalize_email(email), []):
+            if contact not in found:
+                found.append(contact)
+    return found
 
 
 class ChildScript(Script):
-    def Setup(self):
-        self.WA_API = WaApiClient()
-        while(not self.WA_API.ConnectAPI(self.config.get('api', 'key'))):
-            time.sleep(5)
-        self.processed_filename = "followup_processed.txt"
-        self.discourse_api = DiscourseClient(
-            self.config.get('discourse_api', 'site'),
-            api_username=self.config.get('discourse_api', 'username'),
-            api_key=self.config.get('discourse_api', 'key'))
+    sleep = staticmethod(time.sleep)
 
-        self.member_levels = ['Monthly',
-                              '6 Months',
-                              '12 Months',
-                              'Monthly (grandfathered)',
-                              '6 months (grandfathered)',
-                              '12 months (grandfathered)',
-                              "Scholarship (monthly)",
-                              "Scholarship (6 months)",
-                              "Scholarship (12 months)",
-                              "36 months",
-                              "60 months"]
-        self.group_name = 'MakeICT_Members'
-        self.member_group_id = \
-            self.discourse_api._get("/groups/{0}.json".format(self.group_name))['group']['id']
+    def Setup(self):
+        self.WA_API = connect_wild_apricot(WaApiClient(), self.config.get("api", "key"))
+        self.discourse_api = DiscourseClient(
+            self.config.get("discourse_api", "site"),
+            api_username=self.config.get("discourse_api", "username"),
+            api_key=self.config.get("discourse_api", "key"),
+        )
+        self.member_group_id = self.discourse_api._get(f"/groups/{GROUP_NAME}.json")["group"]["id"]
 
     def SyncUser(self, d_user, wa_contacts):
-        # print(self.discourse_api.user_emails(d_user['user']['username']))
-        print(d_user['username'], ':',
-              d_user['emails'], ':',
-              [c['Email'] for c in wa_contacts])
-        is_member = False
-        is_active = False
-
-        # assert wa_contacts['Email'] in d_user['user']['emails']
-        for contact in wa_contacts:
+        in_group = d_user.get("primary_group_id") == self.member_group_id
+        if any(is_active_member(contact) for contact in wa_contacts):
+            if in_group:
+                return "kept"
             try:
-                is_member = contact['MembershipLevel']['Name'] in self.member_levels
-            except KeyError:
-                print("No WA membership level found")
-
-            try:
-                is_active = contact['Status'] == 'Active' and contact['MembershipEnabled']
-            except KeyError:
-                print("WA contact is not active")
-
-            # If an active WildApricot account is found, stop looking and sync
-            if is_member and is_active:
-                break
-
-        if is_member and is_active:
-            print("User is an active member, adding user to group")
-
-            try:
-                if d_user['primary_group_id'] == self.member_group_id:
-                    print("User is already in group")
-                    return
-                else:
-                    print("User is not in group")
-            except KeyError:
-                print("User has no primary group")
-
-            try:
-                self.discourse_api.add_group_member(
-                    self.member_group_id, d_user['username'])
+                self.discourse_api.add_group_member(self.member_group_id, d_user["username"])
             except DiscourseClientError:
-                print("Failed to add user to group")
+                log.warning("Failed to add %s to %s", d_user["username"], GROUP_NAME)
+                return "failed"
+            return "added"
+        if in_group:
+            self.discourse_api.delete_group_member(self.member_group_id, d_user["id"])
+            return "removed"
+        return "skipped"
 
-        else:
-            print("user is not an active member")
-            if(self.member_group_id == d_user['primary_group_id']):
-                print("removing user from group")
-                self.discourse_api.delete_group_member(
-                    self.member_group_id, d_user['id'])
-            else:
-                print("user is not in group")
-
-    def SyncUsers(self, disc_users, wa_users):
-        for u in disc_users:
-            # if u['user']['username'] != '':
-            #     continue
-            u = self.discourse_api.user_all(u['user']['id'])
-            emails = self.discourse_api.user_emails(u['username'])
-            email_list = [emails['email']]
-            email_list += emails['secondary_emails']
-            u['emails'] = email_list
-
-            found_contacts = []
-            for contact in wa_users:
-                if contact['Email'] in u['emails']:
-                    print("Found WA user for %s" % contact['Email'])
-                    found_contacts.append(contact)
-
-            self.SyncUser(u, found_contacts)
-
-            time.sleep(2)
+    def SyncUsers(self, disc_users, wa_contacts):
+        index = index_contacts_by_email(wa_contacts)
+        for entry in disc_users:
+            user = self.discourse_api.user_all(entry["user"]["id"])
+            emails = self.discourse_api.user_emails(user["username"])
+            addresses = [emails["email"], *emails.get("secondary_emails", [])]
+            self.SyncUser(user, contacts_for_user(index, addresses))
+            self.sleep(2)
 
     def SyncAllUsers(self):
-        response = self.discourse_api._get('/directory_items.json?period=all&order=post_count')
-        discourse_users = response['directory_items']
-        while response['meta']['total_rows_directory_items'] > len(discourse_users):
-            response = self.discourse_api._get(response['meta']['load_more_directory_items'])
-            discourse_users += response['directory_items']
-            print(response['meta']['total_rows_directory_items'])
-            print(len(discourse_users))
-
-        wa_contacts = self.WA_API.GetAllContacts()
-
-        self.SyncUsers(discourse_users, wa_contacts)
-
-    def SyncNewUsers(self):
-        discourse_users = self.discourse_api.list_users("new")
-        wa_contacts = self.WA_API.GetAllContacts()
-
-        self.SyncUsers(discourse_users, wa_contacts)
+        response = self.discourse_api._get("/directory_items.json?period=all&order=post_count")
+        discourse_users = response["directory_items"]
+        while response["meta"]["total_rows_directory_items"] > len(discourse_users):
+            response = self.discourse_api._get(response["meta"]["load_more_directory_items"])
+            if not response["directory_items"]:
+                break
+            discourse_users += response["directory_items"]
+        self.SyncUsers(discourse_users, self.WA_API.GetAllContacts())
 
     def Run(self):
         self.SyncAllUsers()
 
 
 if __name__ == "__main__":
-    s = ChildScript("Sync Discourse Groups")
-    s.RunAndNotify()
+    logging.basicConfig(level=logging.INFO)
+    ChildScript("Sync Discourse Groups").RunAndNotify()
