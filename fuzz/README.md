@@ -14,6 +14,12 @@ Apricot lookup. Oracles:
 Seeds are in `corpus/waiver_matching/`; `regression_trailing_comma` is the input that found
 the `p@oa,` normalisation bug.
 
-Run locally: `PYTHONPATH=. python fuzz/fuzz_waiver_matching.py fuzz/corpus/waiver_matching -max_total_time=60`.
-CI (`.github/workflows/fuzz.yml`) runs it 60 s on PRs and pushes to `master`, 10 minutes daily,
+`fuzz_smartwaiver_responses.py` feeds JSON documents to the Smartwaiver response parsers
+(`smartwaiver_client.py`); the first byte picks the waiver list or the single-waiver parser.
+Oracles: anything other than a well-formed response raises `SmartwaiverError` (nothing else),
+and every waiver id that comes out matches the id alphabet, since ids go into a URL path.
+Seeds are in `corpus/smartwaiver_responses/`.
+
+Run locally: `PYTHONPATH=. python fuzz/fuzz_waiver_matching.py fuzz/corpus/waiver_matching -max_total_time=60`
+(likewise for `smartwaiver_responses`). CI (`.github/workflows/fuzz.yml`) runs each 60 s on PRs and pushes to `master`, 10 minutes daily,
 and on demand.

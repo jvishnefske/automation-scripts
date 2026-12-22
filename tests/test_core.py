@@ -47,8 +47,9 @@ def test_script_base_runs_and_reports(config, fake_mailer):
         def Run(self):
             raise RuntimeError("x")
 
+    boom = Boom("boom", config=config)
     with pytest.raises(RuntimeError):
-        Boom("boom", config=config).RunAndNotify()
+        boom.RunAndNotify()
     automationscript.Script("noop", config=config).RunAndNotify()
 
 

@@ -2,11 +2,11 @@
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14 AS build
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
-RUN python -m pip install --no-cache-dir "pipenv==2026.14.3"
+RUN python -m pip install --no-cache-dir --only-binary ':all:' "pipenv==2026.14.3"
 COPY Pipfile Pipfile.lock ./
 RUN pipenv requirements --hash > requirements.txt \
  && python -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir --require-hashes --no-deps -r requirements.txt
+ && /opt/venv/bin/pip install --no-cache-dir --only-binary ':all:' --require-hashes --no-deps -r requirements.txt
 
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 RUN groupadd --gid 10001 automation \

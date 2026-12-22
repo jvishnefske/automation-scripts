@@ -19,6 +19,12 @@ waiver signed as `Jane.Doe@example.com` matches the contact `jane.doe@EXAMPLE.co
 Wild Apricot's own filter misses because of capitalisation, the contact is found by name and
 confirmed by address.
 
+Smartwaiver is read through `smartwaiver_client.py`, a small client for the two v4 API calls
+the check needs (waiver list, one waiver without its PDF), with request timeouts and strict
+response parsing. It replaces the `smartwaiver-sdk` package, which ships only as a source
+archive whose `setup.py` needs `distutils` (removed in Python 3.12), so every dependency now
+installs from wheels (`pip install --only-binary :all:`).
+
 ## Configuration
 
 Copy `example_config.ini` to `config.ini` (or point `AUTOMATION_CONFIG` at it). Any option
@@ -46,6 +52,6 @@ AS_DB_NAME=... AS_DB_USER=... AS_DB_PASSWORD=... pipenv run pytest tests_integra
 ```
 
 CI (`.github/workflows/ci.yml`): ruff, bandit, pytest, MariaDB integration tests,
-shellcheck, pip-audit, container build. `fuzz.yml` fuzzes the waiver matching;
+shellcheck, pip-audit, container build. `fuzz.yml` fuzzes the waiver matching and the Smartwaiver response parsers;
 `publish.yml` publishes the signed image and deploy bundle from `master` (the default branch). SonarCloud
 automatic analysis reads `.sonarcloud.properties`.

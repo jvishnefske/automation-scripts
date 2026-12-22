@@ -112,8 +112,9 @@ def test_find_contact_without_names_or_match():
 
 
 def test_find_contact_reports_api_failure():
+    api = FakeApi([], fail=True)
     with pytest.raises(ConnectionError):
-        find_contact(FakeApi([], fail=True), "jane@example.com")
+        find_contact(api, "jane@example.com")
 
 
 @pytest.mark.parametrize(("tags", "expected"), [

@@ -46,7 +46,8 @@ systemctl daemon-reload && systemctl enable --now automation-scripts-pull.timer
 ```
 
 Manual tools run from the same image, e.g.
-`podman run --rm --env-file /etc/makeict/automation-scripts.env -v /etc/makeict/automation-scripts.ini:/etc/automation-scripts/config.ini:ro -v "$PWD:/out" ghcr.io/jvishnefske/automation-scripts:main python PayCalc.py --output-dir /out`.
+`podman run --rm --env-file /etc/makeict/automation-scripts.env -v /etc/makeict/automation-scripts.ini:/etc/automation-scripts/config.ini:ro -v "$PWD:/out" -w /out ghcr.io/jvishnefske/automation-scripts:main python /app/PayCalc.py --output-dir .`
+(the output directory has to be inside the working directory).
 
 ## Podman signature policy and auto-update
 
