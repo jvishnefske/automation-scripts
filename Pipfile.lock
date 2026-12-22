@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "ca4b84ab4d66544859e6480306212eee8ebe7b8d2d13eaddf86aab4dbe033b27"
+            "sha256": "0fdc86f9154b02c21903e7dd2550da9c753823ecd2a5bc0b691efa31492b713f"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -252,13 +252,6 @@
             "index": "pypi",
             "markers": "python_version >= '3.10'",
             "version": "==2.34.2"
-        },
-        "smartwaiver-sdk": {
-            "hashes": [
-                "sha256:9a453cbe925a3ab27c1052efb9fb7d964efa4b117186d42c016a32afd14854f3"
-            ],
-            "index": "pypi",
-            "version": "==4.0.1"
         },
         "tzdata": {
             "hashes": [

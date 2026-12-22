@@ -33,10 +33,10 @@ class FakeSmartwaiver:
         self.calls += 1
         return self.summaries if self.calls == 1 else []
 
-    def get_waiver(self, waiver_id, pdf):
+    def get_waiver(self, waiver_id):
         if self.fail_times:
             self.fail_times -= 1
-            raise WaiverCheck.SmartwaiverHTTPException(SimpleNamespace(status_code=500, text=""), {"message": "busy"})
+            raise WaiverCheck.SmartwaiverError("Smartwaiver API error 500: busy", 500)
         return SimpleNamespace(email="Jane.Doe@EXAMPLE.com")
 
 
@@ -58,7 +58,7 @@ def make_script(config, fake_mailer, monkeypatch):
         wa = FakeWa(contacts)
         sw = FakeSmartwaiver(summaries, fail_times)
         monkeypatch.setattr(WaiverCheck, "WaApiClient", lambda: wa)
-        monkeypatch.setattr(WaiverCheck.smartwaiver, "Smartwaiver", lambda key: sw)
+        monkeypatch.setattr(WaiverCheck, "SmartwaiverClient", lambda key: sw)
         script = WaiverCheck.ChildScript("Waiver Check", config=config)
         script.sleep = lambda _seconds: None
         return script, wa, sw
@@ -107,7 +107,7 @@ def test_smartwaiver_retries_then_gives_up(make_script):
     script.Run()
     assert wa.updates
     script, _wa, _sw = make_script([contact()], [summary()], fail_times=10)
-    with pytest.raises(WaiverCheck.SmartwaiverHTTPException):
+    with pytest.raises(WaiverCheck.SmartwaiverError):
         script.Run()
 
 
@@ -116,3 +116,27 @@ def test_full_page_that_does_not_advance_stops(make_script):
     script, _wa, sw = make_script([], pages)
     script.Run()
     assert sw.calls == 1
+
+
+def test_process_summary_reports_whether_it_updated(make_script):
+    script, wa, _sw = make_script([contact()], [])
+    script.Setup()
+    assert script.process_summary(summary()) is True
+    assert script.process_summary(summary(is_minor=True)) is False
+    wa.contacts[42]["FieldValues"][0]["Value"] = "2024-06-01 00:00:00"
+    assert script.process_summary(summary()) is False
+
+
+def test_smartwaiver_network_errors_are_retried(make_script):
+    script, wa, sw = make_script([contact()], [summary()])
+    real_get_waiver = sw.get_waiver
+    failures = [WaiverCheck.requests.ConnectionError("reset")]
+
+    def flaky(waiver_id):
+        if failures:
+            raise failures.pop()
+        return real_get_waiver(waiver_id)
+
+    sw.get_waiver = flaky
+    script.Run()
+    assert wa.updates

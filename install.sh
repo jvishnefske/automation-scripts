@@ -8,7 +8,9 @@ SERVICE_USER="${SERVICE_USER:-automation}"
 
 ini_get() {
     # ini_get SECTION KEY: print the value of KEY in [SECTION] of $CONFIG
-    awk -F '=' -v section="[$1]" -v key="$2" '
+    ini_section=$1
+    ini_key=$2
+    awk -F '=' -v section="[$ini_section]" -v key="$ini_key" '
         $0 == section { in_section = 1; next }
         /^\[/ { in_section = 0 }
         in_section && $1 ~ "^[[:space:]]*" key "[[:space:]]*$" {
@@ -17,17 +19,21 @@ ini_get() {
 }
 
 sql_string() {
-    # Quote $1 as a MariaDB string literal (backslashes and quotes escaped).
-    printf "'%s'" "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e "s/'/''/g")"
+    # sql_string VALUE: quote VALUE as a MariaDB string literal (backslashes and quotes escaped).
+    sql_value=$1
+    printf "'%s'" "$(printf '%s' "$sql_value" | sed -e 's/\\/\\\\/g' -e "s/'/''/g")"
 }
 
 db_sql() {
     # db_sql NAME USER PASSWORD: SQL that recreates the database and its user. Values only
     # ever appear as quoted literals; identifiers are built with QUOTE()/backticks.
+    db_name=$1
+    db_user=$2
+    db_pass=$3
     cat <<SQL
-SET @db = $(sql_string "$1");
-SET @user = $(sql_string "$2");
-SET @pass = $(sql_string "$3");
+SET @db = $(sql_string "$db_name");
+SET @user = $(sql_string "$db_user");
+SET @pass = $(sql_string "$db_pass");
 SET @ident = CONCAT('\`', REPLACE(@db, '\`', '\`\`'), '\`');
 SET @s = CONCAT('DROP DATABASE IF EXISTS ', @ident); PREPARE q FROM @s; EXECUTE q;
 SET @s = CONCAT('CREATE DATABASE ', @ident, ' DEFAULT CHARACTER SET utf8mb4'); PREPARE q FROM @s; EXECUTE q;
@@ -39,7 +45,8 @@ SQL
 }
 
 ask() {
-    printf '%s [Y/n]: ' "$1"
+    question=$1
+    printf '%s [Y/n]: ' "$question"
     read -r response
     [ -z "$response" ] || [ "$response" = "Y" ] || [ "$response" = "y" ]
 }

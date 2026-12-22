@@ -28,7 +28,8 @@ def test_round_trip(db):
     db.AddEntry(hostile, "Doe", "jane@example.org", 1, 99)
     db.SetFirstNagSent(99)
     rows = db.GetEntryByRegistrationID(99)
-    assert rows[0][0] == hostile and rows[0][5] == 1
+    assert rows[0][0] == hostile
+    assert rows[0][5] == 1
     db.AddEventToDB(5)
     assert not db.GetFirstEventNagSent(5)
     db.SetFirstEventNagSent(5)

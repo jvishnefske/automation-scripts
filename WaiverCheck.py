@@ -5,10 +5,10 @@ import logging
 import time
 from datetime import UTC, datetime, timedelta
 
-import smartwaiver
-from smartwaiver.exceptions import SmartwaiverHTTPException, SmartwaiverSDKException
+import requests
 
 from automationscript import Script, connect_wild_apricot
+from smartwaiver_client import SmartwaiverClient, SmartwaiverError
 from waiver_matching import find_contact, parse_wa_id_tag, parse_waiver_datetime
 from wildapricot_api import WaApiClient
 
@@ -38,7 +38,7 @@ class ChildScript(Script):
 
     def Setup(self):
         self.WA_API = connect_wild_apricot(WaApiClient(), self.config.get("api", "key"))
-        self.smartwaiver = smartwaiver.Smartwaiver(self.config.get("smartwaiver", "api_key"))
+        self.smartwaiver = SmartwaiverClient(self.config.get("smartwaiver", "api_key"))
 
     def SetWaiverDate(self, contact_id, date):
         self.WA_API.UpdateContactField(contact_id, "WaiverDate", date)
@@ -49,8 +49,8 @@ class ChildScript(Script):
     def fetch_waiver(self, waiver_id):
         for attempt in range(1, RETRIES + 2):
             try:
-                return self.smartwaiver.get_waiver(waiver_id, True)
-            except (SmartwaiverHTTPException, SmartwaiverSDKException):
+                return self.smartwaiver.get_waiver(waiver_id)
+            except (SmartwaiverError, requests.RequestException):
                 if attempt > RETRIES:
                     raise
                 log.warning("Smartwaiver error fetching %s (attempt %d)", waiver_id, attempt)
@@ -71,29 +71,29 @@ class ChildScript(Script):
         return None
 
     def process_summary(self, summary):
-        """Update one contact from one waiver summary; return the waiver's timestamp."""
+        """Update one contact from one waiver summary; return True when the contact was updated."""
         waiver_date = parse_waiver_datetime(summary.created_on)
         wa_id = parse_wa_id_tag(summary.tags)
         if not wa_id and summary.is_minor:
             log.info("Skipping untagged minor waiver %s", summary.waiver_id)
-            return waiver_date
+            return False
 
         waiver = self.fetch_waiver(summary.waiver_id)
         contact = self.lookup_contact(wa_id, waiver, summary)
         if not contact:
             log.info("No Wild Apricot contact for waiver %s", summary.waiver_id)
-            return waiver_date
+            return False
 
         saved = saved_waiver_date(contact)
         if saved is not None and saved >= waiver_date:
-            return waiver_date
+            return False
 
         self.SetWaiverDate(contact["Id"], summary.created_on)
         self.sleep(3)
         if summary.dob:
             self.SetDOB(contact["Id"], summary.dob)
         log.info("Updated waiver date for contact %s", contact["Id"])
-        return waiver_date
+        return True
 
     def Run(self):
         to_dt = datetime.now(UTC)
@@ -104,7 +104,8 @@ class ChildScript(Script):
             )
             previous = from_dt
             for summary in summaries:
-                from_dt = max(from_dt, self.process_summary(summary))
+                self.process_summary(summary)
+                from_dt = max(from_dt, parse_waiver_datetime(summary.created_on))
             # Fewer than a full page means there is nothing more to fetch; a full page that
             # does not move the window forward would repeat forever.
             if len(summaries) < PAGE_SIZE or from_dt <= previous:

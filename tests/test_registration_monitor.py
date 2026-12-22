@@ -169,15 +169,17 @@ def test_new_event_confirms_instructor_and_reminders_follow_windows(make_script,
     assert subjects[0] == "classConfirmation for Ada"
     # 2 days out: inside the 3-day window, not yet inside the 1-day window -> reminder 2 only
     assert subjects.count("eventReminder for Jane") == 1
-    assert (9, 2) in db.sent and (9, 1) not in db.sent
+    assert (9, 2) in db.sent
+    assert (9, 1) not in db.sent
     fake_mailer.sent.clear()
     script.Run()
     assert fake_mailer.sent == []
 
 
 def test_upcoming_events_failure_raises(make_script):
+    script = make_script(FakeWa(False, {}), FakeDb())
     with pytest.raises(ConnectionError):
-        make_script(FakeWa(False, {}), FakeDb()).Run()
+        script.Run()
 
 
 def test_registrant_lookup_failure(make_script):

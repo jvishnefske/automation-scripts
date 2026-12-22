@@ -1,5 +1,6 @@
 import io
 import json
+import os
 from datetime import date, datetime
 from types import SimpleNamespace
 from unittest import mock
@@ -46,8 +47,9 @@ def test_archive_inactive(config, fake_mailer, monkeypatch):
     assert wa.updated == [(1, "Archived", True)]
     assert "'Archived'+eq+'False'" in wa.query
     wa.GetFilteredContacts = lambda query: False
+    archiver = ArchiveInactive.ChildScript("Archiver", config=config)
     with pytest.raises(ConnectionError):
-        ArchiveInactive.ChildScript("Archiver", config=config).Run()
+        archiver.Run()
 
 
 def test_class_followup_sends_once(config, fake_mailer, monkeypatch):
@@ -132,9 +134,10 @@ def test_paycalc_csv_and_main(config, tmp_path, monkeypatch):
                      "Event": {"Name": "Lathe"}, "Contact": {"Name": "Doe, J"}, "IsCheckedIn": True}]
 
     monkeypatch.setattr(PayCalc, "load_config", lambda: config)
-    assert PayCalc.main(["--start", "2024-02-01", "--end", "2024-03-01", "--output-dir", str(tmp_path)],
+    monkeypatch.chdir(tmp_path)
+    assert PayCalc.main(["--start", "2024-02-01", "--end", "2024-03-01", "--output-dir", "out"],
                         api_factory=Wa) == 0
-    text = (tmp_path / "Instructor Payments February 2024.csv").read_text()
+    text = (tmp_path / "out" / "Instructor Payments February 2024.csv").read_text()
     assert "Bo,bo@example.org,02-03,Lathe,15.0" in text
     assert PayCalc.UNKNOWN_INSTRUCTOR in text
     buffer = io.StringIO()
@@ -150,9 +153,29 @@ def test_paycalc_crash_mails_admin(config, monkeypatch, tmp_path):
     sent = []
     monkeypatch.setattr(PayCalc, "load_config", lambda: config)
     monkeypatch.setattr(PayCalc, "mailer_from_config", lambda cfg: SimpleNamespace(send=lambda *a: sent.append(a)))
+    monkeypatch.chdir(tmp_path)
     with pytest.raises(RuntimeError):
-        PayCalc.main(["--output-dir", str(tmp_path)], api_factory=Wa)
+        PayCalc.main(["--output-dir", "."], api_factory=Wa)
     assert sent[0][1] == "Payment Calculator Crash"
+
+
+def test_paycalc_output_dir_stays_inside_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    root = os.path.realpath(tmp_path)
+    assert PayCalc.output_directory(".") == root
+    assert PayCalc.output_directory("a/b") == os.path.join(root, "a", "b")
+    assert PayCalc.output_directory(str(tmp_path / "c")) == os.path.join(root, "c")
+    (tmp_path / "link").symlink_to(tmp_path.parent)
+    for escape in ("..", "../elsewhere", "/etc", "a/../../x", "link"):
+        with pytest.raises(ValueError, match="inside"):
+            PayCalc.output_directory(escape)
+
+
+def test_paycalc_refuses_output_dir_outside(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as exit_info:
+        PayCalc.parse_args(["--output-dir", "../outside"])
+    assert exit_info.value.code == 2
 
 
 def test_upcoming_events(config, monkeypatch):
@@ -173,7 +196,8 @@ def test_upcoming_events(config, monkeypatch):
     monkeypatch.setattr(UpcomingEvents, "load_config", lambda: config)
     assert UpcomingEvents.main(api_factory=Wa, post=post) == 0
     url, kwargs = calls[0]
-    assert url == "https://api.mailgun.net/v3/mg.example.org/messages" and kwargs["timeout"] == 30
+    assert url == "https://api.mailgun.net/v3/mg.example.org/messages"
+    assert kwargs["timeout"] == 30
     days = json.loads(kwargs["data"]["h:X-Mailgun-Variables"])["events"]
     assert [d["date"] for d in days] == ["Feb 03", "Feb 05"]
     assert [e["name"] for e in days[0]["events"]] == ["A", "B"]

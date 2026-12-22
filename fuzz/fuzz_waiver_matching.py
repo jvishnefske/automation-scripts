@@ -21,14 +21,15 @@ PREFIX = "'e-Mail' eq '"
 
 def _unquote_literal(expression):
     """Undo wa_string_literal for an ``'e-Mail' eq '...'`` expression, or fail the oracle."""
-    assert expression.startswith(PREFIX) and expression.endswith("'"), expression
+    assert expression.startswith(PREFIX), expression
+    assert expression.endswith("'"), expression
     body = expression[len(PREFIX):-1]
     # Inside the literal every quote must be doubled; a lone quote would end the string early.
     assert body.replace("''", "").count("'") == 0, expression
     return body.replace("''", "'")
 
 
-def test_one_input(data):
+def fuzz_one_input(data):
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
@@ -52,11 +53,13 @@ def test_one_input(data):
         assert not emails_match(email, other)
 
     wa_id = parse_wa_id_tag([tag])
-    assert wa_id is None or (isinstance(wa_id, int) and 0 <= wa_id < 10**10)
+    if wa_id is not None:
+        assert type(wa_id) is int
+        assert 0 <= wa_id < 10**10
 
 
 def main():
-    atheris.Setup(sys.argv, test_one_input)
+    atheris.Setup(sys.argv, fuzz_one_input)
     atheris.Fuzz()
 
 
