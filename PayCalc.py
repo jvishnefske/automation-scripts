@@ -110,12 +110,12 @@ def calculate(api, start_date, end_date):
     return payment_summary, unpaid_registrations
 
 
-def output_directory(requested, base=None):
-    """Resolve ``requested`` inside ``base`` (the working directory); refuse a path that leaves it."""
+def confined_path(requested, base=None):
+    """Resolve ``requested`` inside ``base`` (default: the working directory); refuse a path that leaves it."""
     root = os.path.realpath(base or os.getcwd())
     path = os.path.realpath(os.path.join(root, requested))
     if path != root and not path.startswith(root + os.sep):
-        raise ValueError(f"the output directory must be inside {root}")
+        raise ValueError(f"the output path must be inside {root}")
     return path
 
 
@@ -127,7 +127,7 @@ def parse_args(argv):
                         help="directory for the CSV, inside the working directory")
     args = parser.parse_args(argv)
     try:
-        args.output_dir = output_directory(args.output_dir)
+        args.output_dir = confined_path(args.output_dir)
     except ValueError as exc:
         parser.error(str(exc))
     return args
@@ -145,7 +145,7 @@ def main(argv=None, api_factory=WaApiClient):
         api = connect_wild_apricot(api_factory(), config.get("api", "key"))
         payment_summary, unpaid_registrations = calculate(api, start, end)
         os.makedirs(args.output_dir, exist_ok=True)
-        path = os.path.join(args.output_dir, f"Instructor Payments {start:%B} {start.year}.csv")
+        path = confined_path(f"Instructor Payments {start:%B} {start.year}.csv", base=args.output_dir)
         with open(path, "w", newline="") as handle:
             write_payments_csv(handle, payment_summary)
         log.info("Wrote %s (%s - %s)", path, start, end)

@@ -162,13 +162,14 @@ def test_paycalc_crash_mails_admin(config, monkeypatch, tmp_path):
 def test_paycalc_output_dir_stays_inside_working_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     root = os.path.realpath(tmp_path)
-    assert PayCalc.output_directory(".") == root
-    assert PayCalc.output_directory("a/b") == os.path.join(root, "a", "b")
-    assert PayCalc.output_directory(str(tmp_path / "c")) == os.path.join(root, "c")
+    assert PayCalc.confined_path(".") == root
+    assert PayCalc.confined_path("a/b") == os.path.join(root, "a", "b")
+    assert PayCalc.confined_path(str(tmp_path / "c")) == os.path.join(root, "c")
     (tmp_path / "link").symlink_to(tmp_path.parent)
+    assert PayCalc.confined_path("f.csv", base=str(tmp_path / "c")) == os.path.join(root, "c", "f.csv")
     for escape in ("..", "../elsewhere", "/etc", "a/../../x", "link"):
         with pytest.raises(ValueError, match="inside"):
-            PayCalc.output_directory(escape)
+            PayCalc.confined_path(escape)
 
 
 def test_paycalc_refuses_output_dir_outside(tmp_path, monkeypatch):
