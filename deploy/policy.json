@@ -1,0 +1,18 @@
+{
+  "transports": {
+    "docker": {
+      "ghcr.io/jvishnefske/automation-scripts": [
+        {
+          "type": "sigstoreSigned",
+          "fulcio": {
+            "caPath": "/etc/containers/sigstore/fulcio_v1.crt.pem",
+            "oidcIssuer": "https://token.actions.githubusercontent.com",
+            "subjectEmail": "https://github.com/jvishnefske/automation-scripts/.github/workflows/publish.yml@refs/heads/master"
+          },
+          "rekorPublicKeyPath": "/etc/containers/sigstore/rekor.pub",
+          "signedIdentity": { "type": "matchRepository" }
+        }
+      ]
+    }
+  }
+}

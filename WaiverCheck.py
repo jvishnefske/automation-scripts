@@ -1,168 +1,116 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
+"""Copy waiver dates (and dates of birth) from Smartwaiver to Wild Apricot contacts."""
 
-from automationscript import Script
-
-from datetime import datetime, date
-from datetime import timedelta
-
+import logging
 import time
+from datetime import UTC, datetime, timedelta
+
 import smartwaiver
+from smartwaiver.exceptions import SmartwaiverHTTPException, SmartwaiverSDKException
+
+from automationscript import Script, connect_wild_apricot
+from waiver_matching import find_contact, parse_wa_id_tag, parse_waiver_datetime
 from wildapricot_api import WaApiClient
 
+log = logging.getLogger(__name__)
+
+PAGE_SIZE = 100
+LOOKBACK = timedelta(days=14)
+RETRIES = 3
+
+
+def saved_waiver_date(contact):
+    """The WaiverDate already on the contact, as an aware datetime, or None."""
+    for field in contact.get("FieldValues") or []:
+        if field.get("FieldName") == "WaiverDate":
+            value = field.get("Value")
+            if isinstance(value, str) and value.strip():
+                try:
+                    return parse_waiver_datetime(value)
+                except ValueError:
+                    log.warning("Contact %s has an unreadable WaiverDate %r", contact.get("Id"), value)
+            return None
+    return None
 
 
 class ChildScript(Script):
-	def Setup(self):
-		self.WA_API = WaApiClient()        
-		while(not self.WA_API.ConnectAPI(self.config.get('api','key'))):
-			time.sleep(5)
+    sleep = staticmethod(time.sleep)
 
-	def SetWaiverDate(self, contact_ID, date):
-		self.WA_API.UpdateContactField(contact_ID, 'WaiverDate', date)
-	
-	def SetDOB(self, contact_ID, date):
-		self.WA_API.UpdateContactField(contact_ID, 'DOB', date)
+    def Setup(self):
+        self.WA_API = connect_wild_apricot(WaApiClient(), self.config.get("api", "key"))
+        self.smartwaiver = smartwaiver.Smartwaiver(self.config.get("smartwaiver", "api_key"))
 
-	def GetWaiverlessMembers(self):
-		contacts = self.WA_API.GetAllContacts()
-		waiverless_members=[]
-		for contact in contacts:
-			flattened_contact_fields = {field["SystemCode"]:field["Value"] for field in contact['FieldValues']}
-			if flattened_contact_fields["IsMember"]:
-				if flattened_contact_fields["MembershipLevelId"] != 813239:
-					# check for oldWaiverLink, Waiverlink, and WaiverDate field, respectively
-					# if not flattened_contact_fields["custom-7903153"]:
-					if flattened_contact_fields["custom-7973495"].strip()=='' and flattened_contact_fields["custom-9876059"].strip()=='':
-						waiverless_members.append(contact)
-		for member in waiverless_members:
-			print(member['FirstName'], member['LastName'])
-		print (len(waiverless_members))
+    def SetWaiverDate(self, contact_id, date):
+        self.WA_API.UpdateContactField(contact_id, "WaiverDate", date)
 
-	def Run(self):
-		# self.GetWaiverlessMembers()
+    def SetDOB(self, contact_id, date):
+        self.WA_API.UpdateContactField(contact_id, "DOB", date)
 
-		# assert 1==2, "math fail!"
+    def fetch_waiver(self, waiver_id):
+        for attempt in range(1, RETRIES + 2):
+            try:
+                return self.smartwaiver.get_waiver(waiver_id, True)
+            except (SmartwaiverHTTPException, SmartwaiverSDKException):
+                if attempt > RETRIES:
+                    raise
+                log.warning("Smartwaiver error fetching %s (attempt %d)", waiver_id, attempt)
+                self.sleep(5)
+        return None
 
-		script_start_time = datetime.now()
+    def lookup_contact(self, wa_id, waiver, summary):
+        for attempt in range(1, RETRIES + 2):
+            try:
+                if wa_id:
+                    return self.WA_API.GetContactById(wa_id) or None
+                return find_contact(self.WA_API, waiver.email, summary.first_name, summary.last_name)
+            except ConnectionError:
+                if attempt > RETRIES:
+                    raise
+                log.warning("Wild Apricot lookup failed (attempt %d); retrying", attempt)
+                self.sleep(60)
+        return None
 
-		time_format_string = '%B %d, %Y at %I:%M%p'
+    def process_summary(self, summary):
+        """Update one contact from one waiver summary; return the waiver's timestamp."""
+        waiver_date = parse_waiver_datetime(summary.created_on)
+        wa_id = parse_wa_id_tag(summary.tags)
+        if not wa_id and summary.is_minor:
+            log.info("Skipping untagged minor waiver %s", summary.waiver_id)
+            return waiver_date
 
-		sw = smartwaiver.Smartwaiver(self.config.get('smartwaiver', 'api_key'))
+        waiver = self.fetch_waiver(summary.waiver_id)
+        contact = self.lookup_contact(wa_id, waiver, summary)
+        if not contact:
+            log.info("No Wild Apricot contact for waiver %s", summary.waiver_id)
+            return waiver_date
 
-		# templates = sw.get_waiver_templates()
+        saved = saved_waiver_date(contact)
+        if saved is not None and saved >= waiver_date:
+            return waiver_date
 
-		# for template in templates:
-		# 	print(template.template_id + ': ' + template.title)
+        self.SetWaiverDate(contact["Id"], summary.created_on)
+        self.sleep(3)
+        if summary.dob:
+            self.SetDOB(contact["Id"], summary.dob)
+        log.info("Updated waiver date for contact %s", contact["Id"])
+        return waiver_date
 
-		# Get a list of recent signed waivers for this account
+    def Run(self):
+        to_dt = datetime.now(UTC)
+        from_dt = to_dt - LOOKBACK
+        while True:
+            summaries = self.smartwaiver.get_waiver_summaries(
+                PAGE_SIZE, from_dts=from_dt.isoformat(), to_dts=to_dt.isoformat()
+            )
+            previous = from_dt
+            for summary in summaries:
+                from_dt = max(from_dt, self.process_summary(summary))
+            # Fewer than a full page means there is nothing more to fetch; a full page that
+            # does not move the window forward would repeat forever.
+            if len(summaries) < PAGE_SIZE or from_dt <= previous:
+                break
 
-		from datetime import timezone
-		# from_dt = datetime(2022, 7, 6, tzinfo=timezone.utc)
-		# to_dt = datetime(2022, 10, 6, tzinfo=timezone.utc)
-
-		to_dt = datetime.today().astimezone(timezone.utc)
-		from_dt = to_dt - timedelta(days=14)
- 
-		while True:
-			summaries = sw.get_waiver_summaries(100, from_dts=from_dt.isoformat(), to_dts=to_dt.isoformat())
-			# summaries = sw.get_waiver_summaries(100)
-
-			for summary in summaries:
-				print("====================================")
-				print(summary.waiver_id + ': ' + summary.title)
-
-				WA_ID = None
-				print(summary.first_name, summary.last_name)
-
-				for tag in summary.tags:
-					if tag.split(' ')[0]=='WA_ID':
-						WA_ID = int(tag.split(' ')[1])
-
-				sw_fails = 0
-				while(1):
-					try:
-						waiver = sw.get_waiver(summary.waiver_id, True)
-						break
-					except (smartwaiver.exceptions.SmartwaiverHTTPException, smartwaiver.exceptions.SmartwaiverSDKException):
-						print("Smartwaiver Error")
-						sw_fails += 1
-						if sw_fails > 3:
-							raise
-						else:
-							time.sleep(5)
-							continue
-
-
-				contact=None
-				
-				if not WA_ID and summary.is_minor:
-					print("Skipping untagged minor waiver")
-					continue
-
-				else:
-					while(1):
-						try:
-							#Pull contact's info from WA if it exists
-							if WA_ID:
-								contact = self.WA_API.GetContactById(WA_ID)
-							else:
-								contact = self.WA_API.GetContactByEmail(waiver.email)[0]
-								WA_ID = contact['Id']
-							break
-							#print(contact)
-
-						#If query returns no contact
-						except IndexError:
-							print("Contact does not exist")
-							break
-						except TypeError:
-							print("Failed to connect to WA")
-							time.sleep(60)
-							continue
-				
-				if not contact:
-					continue
-				#If waiver date is not newer than what is currently on the WA profile, don't update
-				saved_waiver_date = [field['Value'] for field in contact['FieldValues'] if field['FieldName']=="WaiverDate"][0]
-				waiver_date = datetime.strptime(summary.created_on, "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc)
-				if waiver_date > from_dt:
-					from_dt = waiver_date
-				print(contact)
-				print(contact['Email'])
-				print("saved waiver date:", saved_waiver_date)
-				print("summary created_on date:", summary.created_on)
-				if saved_waiver_date and  saved_waiver_date.strip() != '':
-					saved_waiver_date = datetime.strptime(saved_waiver_date, "%Y-%m-%d %H:%M:%S").astimezone(timezone.utc)
-					print("Has waiver date")
-					if saved_waiver_date >= waiver_date:
-						continue
-
-				#update WA account waiver date with the current waiver's date
-				print('.' + summary.dob + '.')
-				waiver_DOB = datetime.strptime(summary.dob, "%Y-%m-%d")
-				WA_DOB = waiver_DOB.strftime("%d %b %Y")
-				#print(WA_DOB)
-				#print(WA_ID, ":", waiver_date)
-				#print(waiver_DOB)
-				#print(type(WA_ID))
-				#print(type(waiver_date))
-				self.SetWaiverDate(WA_ID, summary.created_on)
-				time.sleep(3)
-				self.SetDOB(WA_ID, summary.dob)
-
-				#print(waiver.pdf)
-
-			# We retrieved less than 100 summaries, so there are no more to fetch
-			if len(summaries) < 100:
-				break
 
 if __name__ == "__main__":
-	s = ChildScript("Waiver Check")
-	s.RunAndNotify()
-
-
-
-	# Send waiver email if no waiver
-	#   -When a new member signs up
-	#   -When somebody registers for an event
-	#   -Periodically when a member doesn't have a current waiver (rate limit)
+    logging.basicConfig(level=logging.INFO)
+    ChildScript("Waiver Check").RunAndNotify()

@@ -1,0 +1,73 @@
+name: Fuzz
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        required: false
+        default: "600"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [waiver_matching]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install atheris
+        run: python -m pip install "atheris==3.1.0"
+
+      - name: Restore corpus
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/work/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+
+      - name: Run ${{ matrix.target }}
+        env:
+          TARGET: ${{ matrix.target }}
+          EVENT: ${{ github.event_name }}
+          INPUT_SECONDS: ${{ inputs.seconds }}
+          PYTHONPATH: .
+        run: |
+          case "$EVENT" in
+            schedule) SECONDS_PER_TARGET=600 ;;
+            workflow_dispatch) SECONDS_PER_TARGET="${INPUT_SECONDS:-600}" ;;
+            *) SECONDS_PER_TARGET=60 ;;
+          esac
+          mkdir -p "fuzz/work/$TARGET" fuzz/artifacts
+          cp -n "fuzz/corpus/$TARGET"/* "fuzz/work/$TARGET/"
+          python "fuzz/fuzz_${TARGET}.py" "fuzz/work/$TARGET" \
+            -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 \
+            -artifact_prefix="fuzz/artifacts/${TARGET}-"
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/

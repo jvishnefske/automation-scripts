@@ -1,0 +1,5 @@
+# /etc/containers/registries.d/ghcr.io-jvishnefske.yaml
+# cosign stores signatures as OCI attachments next to the image; tell Podman to look there.
+docker:
+  ghcr.io/jvishnefske:
+    use-sigstore-attachments: true
