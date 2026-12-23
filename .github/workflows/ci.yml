@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
       mariadb:
@@ -76,7 +76,7 @@ jobs:
         run: pip-audit --strict --disable-pip -r /tmp/requirements.txt
 
   container:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -91,7 +91,7 @@ jobs:
           docker run --rm automation-scripts:ci python -c "import Dispatcher, WaiverCheck, RegistrationMonitor, SendClassFollowup, ArchiveInactive, SyncDiscourseGroups"
 
   deploy-lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
