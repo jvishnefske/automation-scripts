@@ -1,0 +1,64 @@
+# The Dispatcher keeps its schedule in memory and its state in one file: exactly one replica,
+# and Recreate so an old and a new pod never run the scheduler at the same time.
+# Secrets are NOT in git: create Secret automation-scripts-env (keys AUTOMATION__SECTION__OPTION,
+# see deploy/automation-scripts.env.example) out of band, e.g. with SOPS or the External Secrets Operator.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: automation-scripts
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: automation-scripts
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: automation-scripts
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dispatcher
+          image: ghcr.io/jvishnefske/automation-scripts
+          envFrom:
+            - secretRef:
+                name: automation-scripts-env
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 96Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/automation-scripts
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/automation-scripts
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: automation-scripts-config
+        - name: state
+          persistentVolumeClaim:
+            claimName: automation-scripts-state
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
