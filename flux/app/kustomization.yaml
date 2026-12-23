@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: automation-scripts
+resources:
+  - namespace.yaml
+  - pvc.yaml
+  - deployment.yaml
+configMapGenerator:
+  # Non-secret settings (thresholds, templates, time zone). Edit config.ini here.
+  - name: automation-scripts-config
+    files:
+      - config.ini
+# publish.yml rewrites digest with the sha256 of the image it just built and signed.
+images:
+  - name: ghcr.io/jvishnefske/automation-scripts
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
