@@ -1,0 +1,34 @@
+# Apply to a cluster that already runs Flux (kubectl apply -f, or add it to that cluster's own
+# Flux repo). The cluster needs no git access: it follows the signed OCI artifact that
+# .github/workflows/publish.yml pushes on every merge to master, and refuses anything not
+# signed by that workflow on that branch.
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: automation-scripts
+  namespace: flux-system
+spec:
+  interval: 5m
+  url: oci://ghcr.io/jvishnefske/automation-scripts-flux
+  ref:
+    tag: main
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/jvishnefske/automation-scripts/\.github/workflows/publish\.yml@refs/heads/master$
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: automation-scripts
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./app
+  prune: true
+  wait: true
+  timeout: 3m
+  sourceRef:
+    kind: OCIRepository
+    name: automation-scripts
