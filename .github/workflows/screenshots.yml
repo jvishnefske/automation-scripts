@@ -1,0 +1,43 @@
+name: Site screenshots
+
+# Runs on the self-hosted runner on rainier (LAN, NixOS). This repo is public,
+# so the job never runs for pull requests: only pushes to master, the schedule
+# and manual dispatch, all of which need write access. Fork PR workflows need
+# maintainer approval (repo setting: all external contributors).
+on:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 13 * * *"  # daily, 07:17 CST
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    if: github.repository == 'jvishnefske/automation-scripts' && github.event_name != 'pull_request'
+    runs-on: [rainier, screenshots]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Take screenshots
+        run: bash screenshots/capture.sh screenshots/sites.tsv "$RUNNER_TEMP/screenshots"
+      - name: Job summary
+        if: always()
+        run: cat "$RUNNER_TEMP/screenshots/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ github.run_number }}
+          path: |
+            ${{ runner.temp }}/screenshots/*.png
+            ${{ runner.temp }}/screenshots/summary.md
+          retention-days: 30
+          if-no-files-found: warn

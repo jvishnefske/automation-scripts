@@ -1,0 +1,4 @@
+# name<TAB>url<TAB>optional LAN address (pins the host to it: rainier can't reach
+# Lines starting with # are ignored. Add a site = add a line.
+wiki-makeict	https://wiki.makeict.org/index.php/Main_Page
+makeict	https://makeict.org/
