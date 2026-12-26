@@ -1,0 +1,7 @@
+# name<TAB>url<TAB>optional LAN address (pins the host to it: rainier can't reach
+# *.vishnefske.com through the router's public address, hairpin NAT)
+# Lines starting with # are ignored. Add a site = add a line.
+wiki-makeict	https://wiki.makeict.org/index.php/Main_Page
+makeict	https://makeict.org/
+vishnefske	https://vishnefske.com/	192.168.1.185
+grafana-pubsub	https://grafana.vishnefske.com/d/pubsub/middleware-pub-sub?orgId=1&kiosk	192.168.1.185
