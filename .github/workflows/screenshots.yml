@@ -31,6 +31,9 @@ jobs:
         with:
           persist-credentials: false
       - name: Take screenshots
+        env:
+          SCREENSHOT_INGRESS_ADDR: ${{ vars.SCREENSHOT_INGRESS_ADDR }}
+          SCREENSHOT_INGRESS_PORT: ${{ vars.SCREENSHOT_INGRESS_PORT }}
         run: bash screenshots/capture.sh screenshots/sites.tsv "$RUNNER_TEMP/screenshots"
       - name: Job summary
         if: always()
