@@ -53,5 +53,6 @@ AS_DB_NAME=... AS_DB_USER=... AS_DB_PASSWORD=... pipenv run pytest tests_integra
 
 CI (`.github/workflows/ci.yml`): ruff, bandit, pytest, MariaDB integration tests,
 shellcheck, pip-audit, container build. `fuzz.yml` fuzzes the waiver matching and the Smartwaiver response parsers;
-`publish.yml` publishes the signed image and deploy bundle from `master` (the default branch). SonarCloud
-automatic analysis reads `.sonarcloud.properties`.
+`publish.yml` publishes the signed image and deploy bundle from `master` (the default branch). `sonar.yml`
+runs the unit tests with coverage and the SonarCloud scan (settings in `sonar-project.properties`; needs the
+`SONAR_TOKEN` secret).
