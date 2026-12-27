@@ -1,0 +1,9 @@
+# Sidecar injection puts every pod in the mesh (STRICT mTLS, telemetry).
+# No pod-security "restricted" label here on purpose: the istio-init container needs NET_ADMIN.
+# To enforce restricted/baseline, run the Istio CNI plugin and add the label then.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: makeict
+  labels:
+    istio-injection: enabled

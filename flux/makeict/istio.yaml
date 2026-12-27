@@ -1,0 +1,97 @@
+# Mesh policy and routing for the makeict services (conventions from minimal-viable-cloud:
+# networking.istio.io/v1, STRICT mTLS, ISTIO_MUTUAL, http-* named ports).
+#
+# Each service answers on two hosts:
+#   <svc>.makeict.org                  public name
+#   <svc>.makeict.svc.cluster.local    Istio service host; screenshots and in-mesh clients use it
+# Ingress: the mvc ingress gateway (label istio=ingressgateway, installed by mvc-infra).
+# Plain HTTP only: TLS for makeict.org (cert + credentialName) is not configured yet.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: makeict-strict-mtls
+spec:
+  mtls:
+    mode: STRICT
+---
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: makeict-gateway
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port: {number: 80, name: http, protocol: HTTP}
+      hosts:
+        - talk.makeict.org
+        - www.makeict.org
+        - makeict.org
+        - wiki.makeict.org
+        - talk.makeict.svc.cluster.local
+        - www.makeict.svc.cluster.local
+        - wiki.makeict.svc.cluster.local
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: www
+spec:
+  host: www.makeict.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+    outlierDetection: {consecutive5xxErrors: 5, interval: 10s, baseEjectionTime: 30s}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: talk
+spec:
+  host: talk.makeict.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: wiki
+spec:
+  host: wiki.makeict.svc.cluster.local
+  trafficPolicy:
+    tls: {mode: ISTIO_MUTUAL}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: www
+spec:
+  hosts: [www.makeict.org, makeict.org, www.makeict.svc.cluster.local]
+  gateways: [makeict-gateway, mesh]
+  http:
+    - retries: {attempts: 3, perTryTimeout: 2s, retryOn: "5xx,reset,connect-failure"}
+      route:
+        - destination: {host: www.makeict.svc.cluster.local, port: {number: 8080}}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: talk
+spec:
+  hosts: [talk.makeict.org, talk.makeict.svc.cluster.local]
+  gateways: [makeict-gateway, mesh]
+  http:
+    - timeout: 30s
+      route:
+        - destination: {host: talk.makeict.svc.cluster.local, port: {number: 3000}}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: wiki
+spec:
+  hosts: [wiki.makeict.org, wiki.makeict.svc.cluster.local]
+  gateways: [makeict-gateway, mesh]
+  http:
+    - timeout: 30s
+      route:
+        - destination: {host: wiki.makeict.svc.cluster.local, port: {number: 80}}

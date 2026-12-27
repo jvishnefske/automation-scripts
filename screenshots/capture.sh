@@ -50,6 +50,10 @@ shoot() {
 while IFS=$'\t' read -r name url addr _ || [ -n "$name" ]; do
   case $name in ''|'#'*) continue ;; esac
   host=${url#*://}; host=${host%%/*}; host=${host%%:*}
+  addr=${addr:-${SCREENSHOT_INGRESS_ADDR:-}}
+  if [ -n "${SCREENSHOT_INGRESS_PORT:-}" ] && [[ "$url" =~ ^(https?://[^/:]+)(/.*)?$ ]]; then
+    url="${BASH_REMATCH[1]}:${SCREENSHOT_INGRESS_PORT}${BASH_REMATCH[2]}"
+  fi
   rules=()
   if [ -n "${addr:-}" ]; then rules=(--host-resolver-rules="MAP $host $addr"); fi
   # Phone view (what the site serves to a phone) and desktop view.
