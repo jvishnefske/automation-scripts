@@ -22,3 +22,6 @@ images:
   - name: makeict-wiki
     newName: docker.io/library/mediawiki
     newTag: 1.43.0
+  - name: makeict-redis
+    newName: docker.io/library/redis
+    newTag: 7.4.1-alpine

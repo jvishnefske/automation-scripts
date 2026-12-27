@@ -1,0 +1,46 @@
+# Discourse database. The operator generates a random password at provisioning into Secret
+# talk-pg-app (keys username, password, host, ...): nothing sensitive lives in git.
+# Same namespace as the app (secretKeyRef is namespace-local); pods are NOT sidecar-injected
+# (raw PostgreSQL / operator status port do not work behind a STRICT-mTLS sidecar), and a pod
+# without a sidecar is not subject to the namespace PeerAuthentication.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: talk-pg
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:c3c5892ccc22ed7767e3ba27dedfe6befe460d4b2a8aaa4b0371c1041b2dc701
+  enableSuperuserAccess: false
+  primaryUpdateStrategy: unsupervised
+  inheritedMetadata:
+    annotations:
+      sidecar.istio.io/inject: "false"
+  postgresql:
+    synchronous: {method: any, number: 1}
+  bootstrap:
+    initdb:
+      database: discourse
+      owner: discourse
+  storage: {size: 10Gi}
+  walStorage: {size: 2Gi}
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred
+---
+# Discourse needs these extensions; without a superuser the operator creates them declaratively.
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: talk-pg-discourse
+spec:
+  name: discourse
+  owner: discourse
+  cluster:
+    name: talk-pg
+  extensions:
+    - name: hstore
+    - name: pg_trgm

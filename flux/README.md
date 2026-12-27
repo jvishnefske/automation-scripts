@@ -28,7 +28,17 @@ per service. `bootstrap/makeict-mesh.yaml` follows the same signed artifact as a
 `dependsOn: mvc-infra` (the mvc platform: `mvc bootstrap`). It does not replace `app/` or `deploy/`.
 
 - Images are pinned in `makeict/kustomization.yaml` and are **unverified assumptions**.
-- PostgreSQL/Redis (talk) and MariaDB (wiki) are not included; secrets are created out of band.
+- Databases: `makeict-db/` runs PostgreSQL for `talk` and `wiki` with CloudNativePG (3 instances,
+  synchronous replication). The operator generates each password at provisioning into
+  `talk-pg-app` / `wiki-pg-app`; the apps read them with `secretKeyRef`, so there is no database
+  secret to create by hand and none in git. Prerequisite: a Flux Kustomization `cnpg-operator`
+  installing the operator from minimal-viable-cloud (`manifests/examples/cnpg-postgres/operator`,
+  server-side apply). DB pods are not mesh-injected (apps exclude port 5432 from the sidecar).
+  MediaWiki runs on PostgreSQL; its schema is created on first start by an initContainer.
+- Redis for `talk` is a small non-persistent in-bundle cache. SMTP settings go in the optional
+  Secret `makeict-talk-env`.
+- Backups/PITR are not configured (they need an object store): data is not durable until added.
+- `mvc preview` cannot boot `talk`/`wiki` (no CNPG CRDs in kind), so their Cloud Status stays red.
 - Screenshots by Istio service name (`talk.png`, `www.png`, `wiki.png`), browsing the in-mesh
   host, not `*.makeict.org`: `SCREENSHOT_INGRESS_ADDR=127.0.0.1 SCREENSHOT_INGRESS_PORT=8080 bash screenshots/capture.sh screenshots/sites.tsv`.
 
