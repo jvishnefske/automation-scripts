@@ -27,7 +27,7 @@ with sidecar injection, STRICT mTLS, and an Istio `Gateway`/`VirtualService`/`De
 per service. `bootstrap/makeict-mesh.yaml` follows the same signed artifact as above, with
 `dependsOn: mvc-infra` (the mvc platform: `mvc bootstrap`). It does not replace `app/` or `deploy/`.
 
-- Images are pinned in `makeict/kustomization.yaml` and are **unverified assumptions**.
+- Images are pinned by tag in `makeict/{www,talk,wiki}.yaml` and are **unverified assumptions**.
 - PostgreSQL/Redis (talk) and MariaDB (wiki) are not included; secrets are created out of band.
 - Screenshots by Istio service name (`talk.png`, `www.png`, `wiki.png`), browsing the in-mesh
   host, not `*.makeict.org`: `SCREENSHOT_INGRESS_ADDR=127.0.0.1 SCREENSHOT_INGRESS_PORT=8080 bash screenshots/capture.sh screenshots/sites.tsv`.

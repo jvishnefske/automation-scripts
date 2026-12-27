@@ -1,5 +1,5 @@
 # talk: Discourse. ASSUMPTIONS to confirm before first sync:
-#  - image: Bitnami Discourse (see images: in kustomization.yaml), app on :3000;
+#  - image: Bitnami Discourse (pinned by tag below), app on :3000;
 #  - PostgreSQL and Redis are NOT part of this bundle (same as MariaDB for the Dispatcher);
 #  - Secret makeict-talk-env (never in git) holds DISCOURSE_DATABASE_HOST/_PASSWORD,
 #    DISCOURSE_REDIS_HOST, DISCOURSE_SMTP_*, DISCOURSE_HOST, ... created out of band
@@ -22,9 +22,10 @@ spec:
       labels:
         app: talk
     spec:
+      automountServiceAccountToken: false
       containers:
         - name: talk
-          image: makeict-talk
+          image: docker.io/bitnamilegacy/discourse:3.4.1-debian-12-r0
           imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef:
@@ -39,8 +40,8 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 10
           resources:
-            requests: {cpu: 200m, memory: 1Gi}
-            limits: {memory: 2Gi}
+            requests: {cpu: 200m, memory: 1Gi, ephemeral-storage: 1Gi}
+            limits: {cpu: "2", memory: 2Gi, ephemeral-storage: 4Gi}
 ---
 apiVersion: v1
 kind: Service
