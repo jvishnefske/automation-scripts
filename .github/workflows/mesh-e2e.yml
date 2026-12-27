@@ -44,10 +44,10 @@ jobs:
           persist-credentials: false
 
       - name: Preflight
-        run: uvx --from "minimal-viable-cloud==${MVC_VERSION}" mvc doctor --json
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc doctor --json
 
       - name: Scaffold 1-server cluster
-        run: uvx --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$CLUSTER_DIR" --servers 1 --os fedora-coreos
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$CLUSTER_DIR" --servers 1 --os fedora-coreos
 
       - name: Write tfvars (secret, removed at the end)
         env:
@@ -58,12 +58,12 @@ jobs:
 
       - name: Dry run
         run: |
-          uvx --from "minimal-viable-cloud==${MVC_VERSION}" mvc plan "$CLUSTER_DIR" --dry-run
-          uvx --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --dry-run --insecure-registry
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc plan "$CLUSTER_DIR" --dry-run
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --dry-run --insecure-registry
 
       - name: Bootstrap cluster
         if: ${{ inputs.apply }}
-        run: uvx --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --yes --insecure-registry
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --yes --insecure-registry
 
       - name: Deploy makeict services via Flux
         if: ${{ inputs.apply }}

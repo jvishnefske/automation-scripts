@@ -11,7 +11,8 @@ def test_screenshot_is_named_by_service_not_fqdn(tmp_path: Path):
     for service in mesh_screenshots.DEFAULT_SERVICES:
         name = mesh_screenshots.screenshot_path(tmp_path, service).name
         assert name == f"{service}.png"
-        assert "makeict.org" not in name and "svc.cluster.local" not in name
+        assert "makeict.org" not in name
+        assert "svc.cluster.local" not in name
 
 
 def test_host_resolver_rule_maps_mesh_hosts_to_the_ingress_host():
