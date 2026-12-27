@@ -12,7 +12,7 @@ stamp=$(date -u '+%Y-%m-%d %H:%M UTC')
 run=${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-}/actions/runs/${GITHUB_RUN_ID:-}
 
 # Site names (from either screenshot of each site), deduplicated.
-names=$(for f in "$site"/*.png; do [ -e "$f" ] && basename "$f" .png; done | sed 's/-mobile$//' | awk '!seen[$0]++')
+names=$(for f in "$site"/*.png; do [ -e "$f" ] && basename "$f" .png || true; done | sed 's/-mobile$//' | awk '!seen[$0]++')
 
 {
   cat <<'HEAD'

@@ -37,7 +37,6 @@ jobs:
     timeout-minutes: 90
     env:
       MVC_VERSION: "0.1.0"
-      CLUSTER_DIR: ${{ runner.temp }}/makeict-cluster
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -47,23 +46,23 @@ jobs:
         run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc doctor --json
 
       - name: Scaffold 1-server cluster
-        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$CLUSTER_DIR" --servers 1 --os fedora-coreos
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$RUNNER_TEMP/makeict-cluster" --servers 1 --os fedora-coreos
 
       - name: Write tfvars (secret, removed at the end)
         env:
           TFVARS: ${{ secrets.MVC_TFVARS_JSON }}
         run: |
           umask 077
-          printf '%s' "$TFVARS" > "$CLUSTER_DIR/terraform.tfvars.json"
+          printf '%s' "$TFVARS" > "$RUNNER_TEMP/makeict-cluster/terraform.tfvars.json"
 
       - name: Dry run
         run: |
-          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc plan "$CLUSTER_DIR" --dry-run
-          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --dry-run --insecure-registry
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc plan "$RUNNER_TEMP/makeict-cluster" --dry-run
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$RUNNER_TEMP/makeict-cluster" --dry-run --insecure-registry
 
       - name: Bootstrap cluster
         if: ${{ inputs.apply }}
-        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --yes --insecure-registry
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$RUNNER_TEMP/makeict-cluster" --yes --insecure-registry
 
       - name: Deploy makeict services via Flux
         if: ${{ inputs.apply }}
@@ -96,4 +95,4 @@ jobs:
 
       - name: Remove secrets
         if: always()
-        run: rm -f "$CLUSTER_DIR/terraform.tfvars.json"
+        run: rm -f "$RUNNER_TEMP/makeict-cluster/terraform.tfvars.json"
