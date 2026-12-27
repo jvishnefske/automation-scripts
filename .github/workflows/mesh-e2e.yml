@@ -27,8 +27,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Render makeict manifests
-        run: kubectl kustomize flux/makeict > /tmp/makeict.yaml
+      - name: Validate makeict manifests against mvc-infra
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: validate
+          manifests-path: flux/makeict
 
   e2e:
     needs: render
@@ -43,7 +46,9 @@ jobs:
           persist-credentials: false
 
       - name: Preflight
-        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc doctor --json
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: doctor
 
       - name: Scaffold 1-server cluster
         run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$RUNNER_TEMP/makeict-cluster" --servers 1 --os fedora-coreos
@@ -73,15 +78,21 @@ jobs:
           kubectl -n makeict get pods
           istioctl analyze -n makeict
 
+      - name: Discover Istio ingress via mvc
+        if: ${{ inputs.apply }}
+        id: mvc-status
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: status
+
       - name: Screenshots by Istio service name
         if: ${{ inputs.apply }}
+        env:
+          SCREENSHOT_INGRESS_ADDR: ${{ steps.mvc-status.outputs.ingress-address }}
+          SCREENSHOT_INGRESS_PORT: ${{ steps.mvc-status.outputs.ingress-port }}
         run: |
-          kubectl -n mvc port-forward svc/mvc-ingressgateway 8080:80 &
-          pf=$!
-          trap 'kill $pf' EXIT
-          sleep 5
-          SCREENSHOT_INGRESS_ADDR=127.0.0.1 SCREENSHOT_INGRESS_PORT=8080 \
-            bash screenshots/capture.sh screenshots/sites.tsv output/screenshots
+          test -n "$SCREENSHOT_INGRESS_ADDR" -a -n "$SCREENSHOT_INGRESS_PORT"
+          bash screenshots/capture.sh screenshots/sites.tsv output/screenshots
 
       - name: Upload screenshots
         if: ${{ inputs.apply }}

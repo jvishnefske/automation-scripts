@@ -99,8 +99,11 @@ jobs:
           persist-credentials: false
       - name: pull.sh end to end with stub tools
         run: sh ci/test-pull.sh "$PWD" automation-scripts ghcr.io/jvishnefske/automation-scripts
-      - name: makeict mesh manifests render
-        run: kubectl kustomize flux/makeict > /dev/null
+      - name: Validate makeict mesh manifests against mvc-infra
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: validate
+          manifests-path: flux/makeict
       - name: Quadlet units parse
         run: |
           python3 -m json.tool deploy/policy.json > /dev/null
