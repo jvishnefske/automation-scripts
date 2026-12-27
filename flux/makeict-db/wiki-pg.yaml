@@ -1,0 +1,29 @@
+# MediaWiki database (MediaWiki supports PostgreSQL). Credentials: Secret wiki-pg-app, generated
+# by the operator at provisioning. See talk-pg.yaml for the namespace / mesh notes.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: wiki-pg
+spec:
+  instances: 3
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-system-trixie@sha256:c3c5892ccc22ed7767e3ba27dedfe6befe460d4b2a8aaa4b0371c1041b2dc701
+  enableSuperuserAccess: false
+  primaryUpdateStrategy: unsupervised
+  inheritedMetadata:
+    annotations:
+      sidecar.istio.io/inject: "false"
+  postgresql:
+    synchronous: {method: any, number: 1}
+  bootstrap:
+    initdb:
+      database: wiki
+      owner: wiki
+  storage: {size: 5Gi}
+  walStorage: {size: 2Gi}
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred

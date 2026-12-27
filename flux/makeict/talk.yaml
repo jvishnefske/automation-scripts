@@ -1,9 +1,11 @@
 # talk: Discourse. ASSUMPTIONS to confirm before first sync:
 #  - image: Bitnami Discourse (see images: in kustomization.yaml), app on :3000;
-#  - PostgreSQL and Redis are NOT part of this bundle (same as MariaDB for the Dispatcher);
-#  - Secret makeict-talk-env (never in git) holds DISCOURSE_DATABASE_HOST/_PASSWORD,
-#    DISCOURSE_REDIS_HOST, DISCOURSE_SMTP_*, DISCOURSE_HOST, ... created out of band
-#    (SOPS or External Secrets Operator), like automation-scripts-env.
+#  - PostgreSQL is the CloudNativePG cluster talk-pg (flux/makeict-db): the operator generates the
+#    password at provisioning into Secret talk-pg-app, referenced below. Extensions hstore and
+#    pg_trgm are created by the Database resource there;
+#  - Redis is a small in-bundle, non-persistent cache (cache/sidekiq only; no user data);
+#  - Secret makeict-talk-env is now OPTIONAL and holds only external settings (DISCOURSE_SMTP_*,
+#    admin account, ...), created out of band (SOPS or External Secrets Operator);
 #  - Discourse builds absolute URLs from DISCOURSE_HOST. Screenshots through the mesh name
 #    work only if it answers on that host; use a staging value for the capture run.
 apiVersion: apps/v1
@@ -21,14 +23,27 @@ spec:
     metadata:
       labels:
         app: talk
+      annotations:
+        # PostgreSQL pods (CNPG, flux/makeict-db) are not in the mesh: connect to 5432 directly.
+        traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
     spec:
       containers:
         - name: talk
           image: makeict-talk
           imagePullPolicy: IfNotPresent
+          env:
+            - {name: DISCOURSE_HOST, value: talk.makeict.org}
+            - {name: DISCOURSE_DATABASE_HOST, valueFrom: {secretKeyRef: {name: talk-pg-app, key: host}}}
+            - {name: DISCOURSE_DATABASE_PORT_NUMBER, valueFrom: {secretKeyRef: {name: talk-pg-app, key: port}}}
+            - {name: DISCOURSE_DATABASE_NAME, valueFrom: {secretKeyRef: {name: talk-pg-app, key: dbname}}}
+            - {name: DISCOURSE_DATABASE_USER, valueFrom: {secretKeyRef: {name: talk-pg-app, key: username}}}
+            - {name: DISCOURSE_DATABASE_PASSWORD, valueFrom: {secretKeyRef: {name: talk-pg-app, key: password}}}
+            - {name: DISCOURSE_REDIS_HOST, value: talk-redis}
+            - {name: DISCOURSE_REDIS_PORT_NUMBER, value: "6379"}
           envFrom:
             - secretRef:
                 name: makeict-talk-env
+                optional: true
           ports:
             - name: http
               containerPort: 3000
@@ -54,3 +69,38 @@ spec:
       appProtocol: http
       port: 3000
       targetPort: 3000
+---
+# Cache-only Redis for Discourse (no persistence, nothing here that cannot be rebuilt).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talk-redis
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: talk-redis
+  template:
+    metadata:
+      labels:
+        app: talk-redis
+    spec:
+      containers:
+        - name: redis
+          image: makeict-redis
+          args: [--save, "", --appendonly, "no"]
+          ports:
+            - {name: redis, containerPort: 6379}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: talk-redis
+spec:
+  selector:
+    app: talk-redis
+  ports:
+    - {name: tcp-redis, port: 6379, targetPort: 6379}
