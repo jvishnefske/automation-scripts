@@ -104,7 +104,31 @@ jobs:
         with:
           command: validate
           manifests-path: flux/makeict
+          comment-on-pr: "false"
       - name: Quadlet units parse
         run: |
           python3 -m json.tool deploy/policy.json > /dev/null
           QUADLET_UNIT_DIRS="$PWD/deploy" /usr/libexec/podman/quadlet -dryrun > /dev/null
+
+  cloud-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pre-merge Cloud Status preview
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: preview
+          manifests-path: flux/makeict
+          workload-namespace: makeict
+          probe-file: screenshots/sites.tsv
+          wait-timeout: 90s
+          comment-title: "MakeICT Cloud Status (pre-merge)"
+          write-summary: "true"
+          comment-on-pr: auto
+          fail-on-error: "false"
