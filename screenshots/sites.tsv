@@ -1,4 +1,6 @@
-# name<TAB>url<TAB>optional LAN address (pins the host to it: rainier can't reach
+# name<TAB>url<TAB>optional ingress address (pins the Istio service host to the mvc ingress gateway)
 # Lines starting with # are ignored. Add a site = add a line.
-wiki-makeict	https://wiki.makeict.org/index.php/Main_Page
-makeict	https://makeict.org/
+# Targets Istio service names (<service>.makeict.svc.cluster.local), not public *.makeict.org FQDNs.
+talk	http://talk.makeict.svc.cluster.local/
+www	http://www.makeict.svc.cluster.local/
+wiki	http://wiki.makeict.svc.cluster.local/index.php/Main_Page

@@ -1,0 +1,99 @@
+name: Mesh e2e
+
+# Manual only. Boots/updates an mvc (Istio + Flux) cluster on the self-hosted runner,
+# applies flux/makeict and screenshots talk/www/wiki by Istio service name.
+# Provisioning needs a human: the job waits for the required reviewers of the `mvc-e2e`
+# environment, and only passes --yes to `mvc bootstrap` when `apply` is true.
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Run `mvc bootstrap --yes` (provisions VMs). Default: dry-run only."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mesh-e2e
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Render makeict manifests
+        run: kubectl kustomize flux/makeict > /tmp/makeict.yaml
+
+  e2e:
+    needs: render
+    runs-on: [rainier, screenshots]
+    environment: mvc-e2e
+    timeout-minutes: 90
+    env:
+      MVC_VERSION: "0.1.0"
+      CLUSTER_DIR: ${{ runner.temp }}/makeict-cluster
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Preflight
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc doctor --json
+
+      - name: Scaffold 1-server cluster
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc init "$CLUSTER_DIR" --servers 1 --os fedora-coreos
+
+      - name: Write tfvars (secret, removed at the end)
+        env:
+          TFVARS: ${{ secrets.MVC_TFVARS_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$TFVARS" > "$CLUSTER_DIR/terraform.tfvars.json"
+
+      - name: Dry run
+        run: |
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc plan "$CLUSTER_DIR" --dry-run
+          uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --dry-run --insecure-registry
+
+      - name: Bootstrap cluster
+        if: ${{ inputs.apply }}
+        run: uvx --no-build --from "minimal-viable-cloud==${MVC_VERSION}" mvc bootstrap "$CLUSTER_DIR" --yes --insecure-registry
+
+      - name: Deploy makeict services via Flux
+        if: ${{ inputs.apply }}
+        run: |
+          kubectl apply -f flux/bootstrap/makeict-mesh.yaml
+          flux reconcile source oci makeict-mesh --timeout=3m
+          flux reconcile kustomization makeict-mesh --with-source --timeout=10m
+          kubectl -n makeict get pods
+          istioctl analyze -n makeict
+
+      - name: Screenshots by Istio service name
+        if: ${{ inputs.apply }}
+        run: |
+          kubectl -n mvc port-forward svc/mvc-ingressgateway 8080:80 &
+          pf=$!
+          trap 'kill $pf' EXIT
+          sleep 5
+          SCREENSHOT_INGRESS_ADDR=127.0.0.1 SCREENSHOT_INGRESS_PORT=8080 \
+            bash screenshots/capture.sh screenshots/sites.tsv output/screenshots
+
+      - name: Upload screenshots
+        if: ${{ inputs.apply }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: mesh-screenshots
+          path: |
+            output/screenshots/*.png
+            output/screenshots/summary.md
+          if-no-files-found: error
+
+      - name: Remove secrets
+        if: always()
+        run: rm -f "$CLUSTER_DIR/terraform.tfvars.json"

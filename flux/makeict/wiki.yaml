@@ -1,0 +1,74 @@
+# wiki: MediaWiki. ASSUMPTIONS to confirm before first sync:
+#  - official mediawiki image (Apache on :80);
+#  - MariaDB is NOT part of this bundle; LocalSettings.php (wgServer, DB credentials) is
+#    provided as Secret makeict-wiki-localsettings (never in git), key LocalSettings.php;
+#  - images/ uploads live on PVC makeict-wiki-images.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: makeict-wiki-images
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wiki
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: wiki
+  template:
+    metadata:
+      labels:
+        app: wiki
+    spec:
+      containers:
+        - name: wiki
+          image: makeict-wiki
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /index.php?title=Special:Version
+              port: 80
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          volumeMounts:
+            - name: localsettings
+              mountPath: /var/www/html/LocalSettings.php
+              subPath: LocalSettings.php
+              readOnly: true
+            - name: images
+              mountPath: /var/www/html/images
+      volumes:
+        - name: localsettings
+          secret:
+            secretName: makeict-wiki-localsettings
+        - name: images
+          persistentVolumeClaim:
+            claimName: makeict-wiki-images
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wiki
+spec:
+  selector:
+    app: wiki
+  ports:
+    - name: http-web
+      appProtocol: http
+      port: 80
+      targetPort: 80

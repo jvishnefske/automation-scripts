@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# makeict.org public services (talk, www, wiki) on the Minimal Viable Cloud (mvc) Istio mesh.
+# Delivered by Flux from the signed OCI artifact, after mvc-infra (mesh, ingress, telemetry).
+namespace: makeict
+resources:
+  - namespace.yaml
+  - www.yaml
+  - talk.yaml
+  - wiki.yaml
+  - istio.yaml
+# Every image is pinned here, not in the workload files, so a wrong guess is a one-line fix.
+# ASSUMPTION (unverified, no registry access when written): confirm each tag exists and then
+# replace tag with digest: sha256:... as flux/app does for the Dispatcher.
+images:
+  - name: makeict-www
+    newName: docker.io/nginxinc/nginx-unprivileged
+    newTag: 1.27.3-alpine
+  - name: makeict-talk
+    newName: docker.io/bitnamilegacy/discourse
+    newTag: 3.4.1-debian-12-r0
+  - name: makeict-wiki
+    newName: docker.io/library/mediawiki
+    newTag: 1.43.0

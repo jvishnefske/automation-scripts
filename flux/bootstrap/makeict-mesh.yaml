@@ -1,0 +1,36 @@
+# Apply to an mvc cluster (kubectl apply -f). Same signed-OCI flow as automation-scripts.yaml,
+# but ordered after the mvc platform: mvc-infra provides Istio, the ingress gateway and telemetry
+# (see minimal-viable-cloud: `mvc bootstrap`). Needs Secrets makeict-talk-env and
+# makeict-wiki-localsettings in namespace makeict (created out of band, never in git).
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: OCIRepository
+metadata:
+  name: makeict-mesh
+  namespace: flux-system
+spec:
+  interval: 5m
+  url: oci://ghcr.io/jvishnefske/automation-scripts-flux
+  ref:
+    tag: main
+  verify:
+    provider: cosign
+    matchOIDCIdentity:
+      - issuer: ^https://token\.actions\.githubusercontent\.com$
+        subject: ^https://github\.com/jvishnefske/automation-scripts/\.github/workflows/publish\.yml@refs/heads/master$
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: makeict-mesh
+  namespace: flux-system
+spec:
+  interval: 10m
+  path: ./makeict
+  prune: true
+  wait: true
+  timeout: 10m
+  dependsOn:
+    - name: mvc-infra
+  sourceRef:
+    kind: OCIRepository
+    name: makeict-mesh
