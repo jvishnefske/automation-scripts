@@ -30,10 +30,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Discover Istio ingress via mvc
+        id: mvc-status
+        if: ${{ vars.SCREENSHOT_INGRESS_ADDR == '' }}
+        uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: status
+          fail-on-error: "false"
       - name: Take screenshots
         env:
-          SCREENSHOT_INGRESS_ADDR: ${{ vars.SCREENSHOT_INGRESS_ADDR }}
-          SCREENSHOT_INGRESS_PORT: ${{ vars.SCREENSHOT_INGRESS_PORT }}
+          SCREENSHOT_INGRESS_ADDR: ${{ vars.SCREENSHOT_INGRESS_ADDR || steps.mvc-status.outputs.ingress-address }}
+          SCREENSHOT_INGRESS_PORT: ${{ vars.SCREENSHOT_INGRESS_PORT || steps.mvc-status.outputs.ingress-port }}
         run: bash screenshots/capture.sh screenshots/sites.tsv "$RUNNER_TEMP/screenshots"
       - name: Job summary
         if: always()
