@@ -1,8 +1,41 @@
-# wiki: MediaWiki. ASSUMPTIONS to confirm before first sync:
+# wiki: MediaWiki on PostgreSQL (CloudNativePG cluster wiki-pg, flux/makeict-db).
+# ASSUMPTIONS to confirm before first sync:
 #  - official mediawiki image (Apache on :80);
-#  - MariaDB is NOT part of this bundle; LocalSettings.php (wgServer, DB credentials) is
-#    provided as Secret makeict-wiki-localsettings (never in git), key LocalSettings.php;
+#  - LocalSettings.php is a ConfigMap with no secrets: it reads the DB password and derives the
+#    session keys from env, and that env comes from Secret wiki-pg-app, which the CNPG operator
+#    generates at provisioning (nothing to create by hand, nothing in git);
+#  - first start runs maintenance/install.php (initContainer) only when the schema is empty;
 #  - images/ uploads live on PVC makeict-wiki-images.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: makeict-wiki-localsettings
+data:
+  LocalSettings.php: |
+    <?php
+    # No secrets here: they come from the environment (Secret wiki-pg-app via envFrom).
+    if ( !defined( 'MEDIAWIKI' ) ) { exit; }
+    $wgSitename = "MakeICT Wiki";
+    $wgMetaNamespace = "MakeICT_Wiki";
+    $wgServer = "http://wiki.makeict.org";
+    $wgScriptPath = "";
+    $wgResourceBasePath = $wgScriptPath;
+    $wgDBtype = "postgres";
+    $wgDBserver = getenv( 'WIKI_DB_host' );
+    $wgDBport = getenv( 'WIKI_DB_port' );
+    $wgDBname = getenv( 'WIKI_DB_dbname' );
+    $wgDBuser = getenv( 'WIKI_DB_user' );
+    $wgDBpassword = getenv( 'WIKI_DB_password' );
+    # Stable per-database secrets, derived from the generated DB password: rotating the password
+    # only logs users out.
+    $wgSecretKey = hash( 'sha256', 'secret-key|' . $wgDBpassword );
+    $wgUpgradeKey = substr( hash( 'sha256', 'upgrade-key|' . $wgDBpassword ), 0, 16 );
+    $wgEnableUploads = true;
+    $wgUseInstantCommons = false;
+    $wgLanguageCode = "en";
+    $wgMainCacheType = CACHE_NONE;
+    $wgDiff3 = "/usr/bin/diff3";
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -28,12 +61,42 @@ spec:
     metadata:
       labels:
         app: wiki
+      annotations:
+        # The PostgreSQL pods are not in the mesh: bypass the sidecar for 5432 so the schema
+        # initContainer (which runs before istio-proxy) and the app reach it directly.
+        traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
     spec:
       automountServiceAccountToken: false
+      initContainers:
+        # Create the schema once. install.php writes its own LocalSettings.php to /tmp (the
+        # real one is mounted only in the main container), and the admin password is random and
+        # discarded: reset it with maintenance/run.php changePassword.
+        - name: install-schema
+          image: makeict-wiki
+          imagePullPolicy: IfNotPresent
+          env: &dbenv
+            - {name: WIKI_DB_host, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: host}}}
+            - {name: WIKI_DB_port, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: port}}}
+            - {name: WIKI_DB_dbname, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: dbname}}}
+            - {name: WIKI_DB_user, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: username}}}
+            - {name: WIKI_DB_password, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: password}}}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              export PGPASSWORD="$WIKI_DB_password"
+              if php maintenance/run.php sql --query "select 1 from page limit 1" >/dev/null 2>&1; then exit 0; fi
+              php maintenance/run.php install --confpath /tmp --dbtype postgres \
+                --dbserver "$WIKI_DB_host" --dbport "$WIKI_DB_port" --dbname "$WIKI_DB_dbname" \
+                --dbuser "$WIKI_DB_user" --dbpass "$WIKI_DB_password" \
+                --server "http://wiki.makeict.org" --scriptpath "" \
+                --pass "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" MakeICT admin
+          volumeMounts:
+            - {name: images, mountPath: /var/www/html/images}
       containers:
         - name: wiki
-          image: docker.io/library/mediawiki:1.43.0
+          image: makeict-wiki
           imagePullPolicy: IfNotPresent
+          env: *dbenv
           ports:
             - name: http
               containerPort: 80

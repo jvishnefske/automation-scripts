@@ -105,6 +105,11 @@ jobs:
           command: validate
           manifests-path: flux/makeict
           comment-on-pr: "false"
+      - name: CNPG database manifests render and carry no static passwords
+        run: |
+          kubectl kustomize flux/makeict-db > "$RUNNER_TEMP/db.yaml"
+          grep -q '^kind: Cluster' "$RUNNER_TEMP/db.yaml"
+          ! grep -qiE '^\s*(password|secret):' "$RUNNER_TEMP/db.yaml"
       - name: Quadlet units parse
         run: |
           python3 -m json.tool deploy/policy.json > /dev/null
