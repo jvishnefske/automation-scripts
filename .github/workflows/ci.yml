@@ -98,6 +98,8 @@ jobs:
           QUADLET_UNIT_DIRS="$PWD/deploy" /usr/libexec/podman/quadlet -dryrun > /dev/null
 
   cloud-status:
+    # A preview for pull requests; publishing a push to master doesn't wait for it.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -16,6 +16,10 @@ concurrency:
 
 jobs:
   ci:
+    # GitHub refuses to start this workflow unless the caller grants every permission a job in ci.yml asks for.
+    permissions:
+      contents: read
+      pull-requests: write
     uses: ./.github/workflows/ci.yml
 
   image:
