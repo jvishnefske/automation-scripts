@@ -21,3 +21,7 @@ filterwarnings = ["error::DeprecationWarning"]
 
 [tool.bandit]
 exclude_dirs = ["wildapricot_api"]
+
+[tool.coverage.run]
+# Repo-relative file names in coverage.xml, so SonarCloud matches them to its sources.
+relative_files = true

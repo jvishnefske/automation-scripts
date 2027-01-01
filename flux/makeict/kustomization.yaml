@@ -9,7 +9,7 @@ resources:
   - talk.yaml
   - wiki.yaml
   - istio.yaml
-# Every image is pinned here, not in the workload files, so a wrong guess is a one-line fix.
+# Every image is pinned here, not in the workload files.
 # ASSUMPTION (unverified, no registry access when written): confirm each tag exists and then
 # replace tag with digest: sha256:... as flux/app does for the Dispatcher.
 images:

@@ -66,6 +66,7 @@ spec:
         # initContainer (which runs before istio-proxy) and the app reach it directly.
         traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
     spec:
+      automountServiceAccountToken: false
       initContainers:
         # Create the schema once. install.php writes its own LocalSettings.php to /tmp (the
         # real one is mounted only in the main container), and the admin password is random and
@@ -106,8 +107,8 @@ spec:
             initialDelaySeconds: 15
             periodSeconds: 10
           resources:
-            requests: {cpu: 100m, memory: 256Mi}
-            limits: {memory: 768Mi}
+            requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 256Mi}
+            limits: {cpu: "1", memory: 768Mi, ephemeral-storage: 1Gi}
           volumeMounts:
             - name: localsettings
               mountPath: /var/www/html/LocalSettings.php
