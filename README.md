@@ -56,7 +56,7 @@ pipenv install --dev
 pipenv run ruff check .
 pipenv run bandit -c pyproject.toml -r . -x ./tests,./tests_integration,./fuzz,./wildapricot_api
 pipenv run pytest
-pipenv run sh ci/test-state-store.sh   # integration tests; starts the sidecar with podman or docker
+pipenv run sh ci/test-state-store.sh   # integration tests; starts the sidecar with podman
 ```
 
 CI (`.github/workflows/ci.yml`): ruff, bandit, pytest, Dapr integration tests,
