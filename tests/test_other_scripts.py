@@ -13,6 +13,7 @@ import PayCalc
 import SendClassFollowup
 import SyncDiscourseGroups
 import UpcomingEvents
+from tests.conftest import FakeState
 
 
 class BaseWa:
@@ -63,10 +64,13 @@ def test_class_followup_sends_once(config, fake_mailer, monkeypatch):
                     {"Id": 11, "RegistrationFields": [{"SystemCode": "Email", "Value": ""}]}]
 
     monkeypatch.setattr(SendClassFollowup, "WaApiClient", Wa)
+    state = FakeState()
+    monkeypatch.setattr(SendClassFollowup, "StateStore", lambda: state)
     script = SendClassFollowup.ChildScript("Followup", config=config)
     assert script.SendSurveys() == 1
     assert fake_mailer.sent[0][2].startswith("Hello Al, Laser & Wood")
     assert script.SendSurveys() == 0
+    assert state == {"survey-10": True}
     assert SendClassFollowup.survey_link("A & B").endswith("A+%26+B")
     script.Run()
 

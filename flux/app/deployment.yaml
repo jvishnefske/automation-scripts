@@ -1,4 +1,4 @@
-# The Dispatcher keeps its schedule in memory and its state in one file: exactly one replica,
+# The Dispatcher keeps its schedule in memory, its Dapr sidecar the state in one file: exactly one replica,
 # and Recreate so an old and a new pod never run the scheduler at the same time.
 # Secrets are NOT in git: create Secret automation-scripts-env (keys AUTOMATION__SECTION__OPTION,
 # see deploy/automation-scripts.env.example) out of band, e.g. with SOPS or the External Secrets Operator.
@@ -51,10 +51,33 @@ spec:
             - name: config
               mountPath: /etc/automation-scripts
               readOnly: true
-            - name: state
-              mountPath: /var/lib/automation-scripts
             - name: tmp
               mountPath: /tmp
+        - name: daprd
+          image: docker.io/daprio/daprd:1.19.3@sha256:fdc1337c9e237cb5ff5a4fe394221b79d7456cee96de6440b35d7845f636a997
+          command: [/daprd, --app-id, automation-scripts, --resources-path, /components, --dapr-listen-addresses, 127.0.0.1,
+                    --dapr-internal-grpc-listen-address, 127.0.0.1, --enable-metrics=false]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+              ephemeral-storage: 16Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+              ephemeral-storage: 64Mi
+          volumeMounts:
+            - name: config
+              mountPath: /components/statestore.yaml
+              subPath: statestore.yaml
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/automation-scripts
       volumes:
         - name: config
           configMap:

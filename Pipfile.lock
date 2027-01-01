@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "0fdc86f9154b02c21903e7dd2550da9c753823ecd2a5bc0b691efa31492b713f"
+            "sha256": "a22645122ac5c5412e0e9f3912cd0b850858fe25fbf4d6145a2961dbacef0f66"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -226,15 +226,6 @@
             ],
             "index": "pypi",
             "version": "==1.7.0"
-        },
-        "pymysql": {
-            "hashes": [
-                "sha256:491558165b8e11f3644c5f9cfb30cc9c9111ffd54e53d3aa91b9a0a20be2294f",
-                "sha256:e169bed906168fffd0088925f45b3df024c2775c6fd128da0df773d47c458840"
-            ],
-            "index": "pypi",
-            "markers": "python_version >= '3.9'",
-            "version": "==1.2.4"
         },
         "pytz": {
             "hashes": [

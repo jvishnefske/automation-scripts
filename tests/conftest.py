@@ -18,6 +18,19 @@ class FakeMailer(mailer.MailBot):
         return True
 
 
+class FakeState(dict):
+    """StateStore in memory; the action log goes to ``log``."""
+
+    def __init__(self, known=()):
+        super().__init__(known)
+        self.log = []
+
+    save = dict.__setitem__
+
+    def log_action(self, event_name, registrant_name, registrant_email, action):
+        self.log.append((event_name, registrant_name, registrant_email, action))
+
+
 @pytest.fixture
 def config(tmp_path):
     cfg = configparser.ConfigParser()
@@ -31,13 +44,11 @@ def config(tmp_path):
                   "port": "465", "displayName": "MakeICT Bot", "adminAddress": "admin@example.org"},
         "api": {"key": secrets.token_hex(8)},
         "smartwaiver": {"api_key": secrets.token_hex(8)},
-        "database": {"name": "automation", "username": "auto", "password": secrets.token_hex(8)},
         "discourse_api": {"site": "https://forum.example.org", "username": "bot", "key": secrets.token_hex(8)},
         "script": {"debug": "false", "timezone": "America/Chicago"},
         "thresholds": {"unpaidCutOff": "7", "unpaidBuffer": "24", "noShowDrop": "1", "nagBuffer": "10",
                        "enforcementDate": "05-02-16 -0500", "reminderDays": "7,3,1"},
-        "files": {"stateDirectory": str(tmp_path / "state"),
-                  **{name: str(templates / f"{name}.txt") for name in (
+        "files": {**{name: str(templates / f"{name}.txt") for name in (
                       "waiverReminder", "pre-warningTemplate", "warningTemplate", "cancellationTemplate",
                       "classConfirmation", "eventReminder", "classSurveyRequest")}},
     })

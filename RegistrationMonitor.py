@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from automationscript import Script, connect_wild_apricot
-from database import Database
+from state_store import StateStore
 from wildapricot_api import WaApiClient
 
 log = logging.getLogger(__name__)
@@ -122,7 +122,7 @@ class ChildScript(Script):
                 if field["FieldName"] == "WaiverDate":
                     field["Value"] = "WaiverRequested"
             self.WA_API._make_api_request(REGISTRATION_URL % ur["Id"], ur, method="PUT")
-            self.db.AddLogEntry(
+            self.state.log_action(
                 ur["Event"]["Name"].strip(), f"{first} {last}", email, action=f"Send email with subject `{subject}`"
             )
         return True
@@ -156,7 +156,9 @@ class ChildScript(Script):
 
         now = self.now()
         for ur in unpaid:
-            new_registration = not self.db.GetEntryByRegistrationID(ur["Id"])
+            registration_key = f"registration-{int(ur['Id'])}"
+            known = self.state.get(registration_key)
+            new_registration = known is None
             action = self.unpaid_action(ur, new_registration, now)
             if action is None:
                 continue
@@ -179,17 +181,17 @@ class ChildScript(Script):
             subject = self.mailer.SendTemplate(email, self.template(template_option), replacements, self.debug)
 
             if new_registration:
-                self.db.AddEntry(first, last, email, ur["Contact"]["Id"], ur["Id"])
-                self.db.AddLogEntry(
+                known = {"first_name": first, "last_name": last, "email": email, "user_id": ur["Contact"]["Id"]}
+                self.state.save(registration_key, known)
+                self.state.log_action(
                     event_name, f"{first} {last}", email, action="Add unpaid registration to nag database."
                 )
-                self.db.SetFirstNagSent(ur["Id"])
             elif delete_registration:
                 if not self.debug:
                     self.WA_API.DeleteRegistration(ur["Id"])
-                self.db.AddLogEntry(event_name, ur["Contact"]["Name"], email, action="Delete registration")
-                self.db.SetRegistrationDeleted(ur["Id"])
-            self.db.AddLogEntry(event_name, f"{first} {last}", email, action=f"Send email with subject `{subject}`")
+                self.state.log_action(event_name, ur["Contact"]["Name"], email, action="Delete registration")
+                self.state.save(registration_key, {**known, "deleted": True})
+            self.state.log_action(event_name, f"{first} {last}", email, action=f"Send email with subject `{subject}`")
         return True
 
     def confirm_with_instructor(self, event, event_start):
@@ -204,24 +206,19 @@ class ChildScript(Script):
             "EventDate": event_start.strftime(TIME_FORMAT),
         }
         self.mailer.SendTemplate(instructor_email, self.template("classConfirmation"), replacements, self.debug)
-        self.db.AddLogEntry(
+        self.state.log_action(
             event["Name"].strip(), instructor_name, instructor_email, action="Send class confirmation email"
         )
 
-    def reminder_due(self, event_id, index, time_before_class):
-        """Reminder ``index`` (1-based) is due once inside its window and not yet sent."""
+    def reminder_due(self, sent, index, time_before_class):
+        """Reminder ``index`` (1-based) is due once inside its window and not yet ``sent``."""
         days = self.reminders_days
         if time_before_class >= days[index - 1]:
             return False
         later_window = days[index] if index < len(days) else None
         if later_window is not None and time_before_class <= later_window:
             return False
-        getters = {1: self.db.GetFirstEventNagSent, 2: self.db.GetSecondEventNagSent, 3: self.db.GetThirdEventNagSent}
-        return index in getters and not getters[index](event_id)
-
-    def mark_reminder_sent(self, event_id, index):
-        setters = {1: self.db.SetFirstEventNagSent, 2: self.db.SetSecondEventNagSent, 3: self.db.SetThirdEventNagSent}
-        setters[index](event_id)
+        return index not in sent
 
     def send_reminder(self, event, event_start, index):
         registrants = self.WA_API.GetRegistrantsByEventID(event["Id"])
@@ -239,26 +236,30 @@ class ChildScript(Script):
                 "ReminderNumber": index,
             }
             self.mailer.SendTemplate(email, template, replacements, self.debug)
-            self.db.AddLogEntry(event["Name"].strip(), f"{first} {last}", email, action="Send event reminder email")
+            self.state.log_action(event["Name"].strip(), f"{first} {last}", email, action="Send event reminder email")
 
     def SendEventReminders(self, events):
         for event in events or []:
             event_start = self.WA_API.WADateToDateTime(event["StartDate"])
             time_before_class = event_start - self.now()
-            if not self.db.GetEntryByEventID(event["Id"]):
+            event_key = f"event-{int(event['Id'])}"
+            sent = self.state.get(event_key)  # numbers of the reminders already sent
+            if sent is None:
                 self.confirm_with_instructor(event, event_start)
-                self.db.AddEventToDB(event["Id"])
-                self.db.AddLogEntry(
+                sent = []
+                self.state.save(event_key, sent)
+                self.state.log_action(
                     event["Name"].strip(), None, None, action=f"Add event `{event['Name'].strip()}` to database"
                 )
             for index in range(1, len(self.reminders_days) + 1):
-                if self.reminder_due(event["Id"], index, time_before_class):
-                    self.mark_reminder_sent(event["Id"], index)
+                if self.reminder_due(sent, index, time_before_class):
+                    sent.append(index)
+                    self.state.save(event_key, sent)
                     self.send_reminder(event, event_start, index)
 
     def Run(self):
         self.load_settings()
-        self.db = Database.from_config(self.config)
+        self.state = StateStore()
         upcoming_events = self.WA_API.GetUpcomingEvents()
         if upcoming_events is False:
             raise ConnectionError("Wild Apricot did not return the upcoming events")

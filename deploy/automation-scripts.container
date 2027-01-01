@@ -7,11 +7,10 @@ After=network-online.target
 ContainerName=automation-scripts
 Image=ghcr.io/jvishnefske/automation-scripts:main
 AutoUpdate=registry
-# Secrets (API keys, SMTP and database passwords) as AUTOMATION__SECTION__OPTION variables.
+# Secrets (API keys, SMTP password) as AUTOMATION__SECTION__OPTION variables.
 EnvironmentFile=/etc/makeict/automation-scripts.env
 # Non-secret settings (thresholds, templates, timezone) in the classic INI layout.
 Volume=/etc/makeict/automation-scripts.ini:/etc/automation-scripts/config.ini:ro,Z
-Volume=automation-scripts-state:/var/lib/automation-scripts:U,Z
 UserNS=auto
 User=10001
 ReadOnly=true
