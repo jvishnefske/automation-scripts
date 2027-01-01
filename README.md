@@ -29,15 +29,24 @@ installs from wheels (`pip install --only-binary :all:`).
 
 Copy `example_config.ini` to `config.ini` (or point `AUTOMATION_CONFIG` at it). Any option
 can be overridden from the environment as `AUTOMATION__<SECTION>__<OPTION>`, which is how the
-container gets its secrets (Wild Apricot / Smartwaiver / Mailgun / Discourse keys, SMTP and
-database passwords) without writing them to a file. The database password is only ever
-read from this configuration.
+container gets its secrets (Wild Apricot / Smartwaiver / Mailgun / Discourse keys, SMTP
+password) without writing them to a file.
+
+## State
+
+Which registrations were warned, which reminders and surveys went out, and a log of every action
+live in the state store of a [Dapr](https://docs.dapr.io/) sidecar (`state_store.py`), a SQLite file
+set up by `deploy/statestore.yaml`. No database server is needed. To read the action log:
+`sqlite3 state.db "SELECT value FROM state WHERE key LIKE '%||log-%' ORDER BY key"`.
+
+Coming from a version that used MariaDB, import its records before the first run, or everyone
+with an open registration is warned and reminded again (see `deploy/README.md`).
 
 ## Running
 
 - Container (recommended): see `deploy/README.md` (signed image + gitless pull with Podman).
-- Bare metal: `./install.sh` (creates the database from the `[database]` settings and a
-  systemd unit that runs as an unprivileged `automation` user).
+- Bare metal: `./install.sh` (installs `daprd` and two systemd units, the sidecar and the
+  scripts, that run as an unprivileged `automation` user).
 
 ## Development
 
@@ -47,11 +56,10 @@ pipenv install --dev
 pipenv run ruff check .
 pipenv run bandit -c pyproject.toml -r . -x ./tests,./tests_integration,./fuzz,./wildapricot_api
 pipenv run pytest
-# integration tests need a MariaDB/MySQL database:
-AS_DB_NAME=... AS_DB_USER=... AS_DB_PASSWORD=... pipenv run pytest tests_integration
+pipenv run sh ci/test-state-store.sh   # integration tests; starts the sidecar with podman
 ```
 
-CI (`.github/workflows/ci.yml`): ruff, bandit, pytest, MariaDB integration tests,
+CI (`.github/workflows/ci.yml`): ruff, bandit, pytest, Dapr integration tests,
 shellcheck, pip-audit, container build. `fuzz.yml` fuzzes the waiver matching and the Smartwaiver response parsers;
 `publish.yml` publishes the signed image and deploy bundle from `master` (the default branch). `sonar.yml`
 runs the unit tests with coverage and the SonarCloud scan (settings in `sonar-project.properties`; needs the

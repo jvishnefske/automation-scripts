@@ -10,14 +10,11 @@ RUN pipenv requirements --hash > requirements.txt \
 
 FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 RUN groupadd --gid 10001 automation \
- && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin automation \
- && mkdir -p /var/lib/automation-scripts \
- && chown 10001:10001 /var/lib/automation-scripts
+ && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin automation
 COPY --from=build /opt/venv /opt/venv
 WORKDIR /app
 COPY *.py ./
 COPY automationscript ./automationscript
-COPY database ./database
 COPY mailer ./mailer
 COPY wildapricot_api ./wildapricot_api
 COPY email_templates ./email_templates
@@ -27,8 +24,6 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     AUTOMATION_CONFIG=/etc/automation-scripts/config.ini \
-    AUTOMATION__FILES__INSTALLDIRECTORY=/app \
-    AUTOMATION__FILES__STATEDIRECTORY=/var/lib/automation-scripts
+    AUTOMATION__FILES__INSTALLDIRECTORY=/app
 USER 10001:10001
-VOLUME ["/var/lib/automation-scripts"]
 CMD ["python", "Dispatcher.py"]

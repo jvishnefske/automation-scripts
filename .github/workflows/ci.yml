@@ -16,20 +16,6 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    services:
-      mariadb:
-        image: mariadb:11.4
-        env:
-          MARIADB_DATABASE: automation
-          MARIADB_USER: automation
-          # Throwaway database that only lives for this job.
-          MARIADB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
-          MARIADB_RANDOM_ROOT_PASSWORD: "1"
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="healthcheck.sh --connect --innodb_initialized"
-          --health-interval=5s --health-timeout=5s --health-retries=20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -59,18 +45,14 @@ jobs:
       - name: Unit tests
         run: pytest --cov=. --cov-report=xml --cov-report=term
 
-      - name: Database integration tests (MariaDB)
-        env:
-          AS_DB_NAME: automation
-          AS_DB_USER: automation
-          AS_DB_PASSWORD: ${{ github.run_id }}-${{ github.run_attempt }}
-        run: pytest tests_integration
+      - name: State store integration tests (the Dapr sidecar as deployed)
+        run: sh ci/test-state-store.sh
 
       - name: Import smoke test
         run: python -W error::DeprecationWarning -c "import Dispatcher, WaiverCheck, RegistrationMonitor, SendClassFollowup, ArchiveInactive, SyncDiscourseGroups, PayCalc, UpcomingEvents"
 
       - name: Shell scripts
-        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh
+        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh ci/test-state-store.sh
 
       - name: Dependency audit (pip-audit)
         run: pip-audit --strict --disable-pip -r /tmp/requirements.txt

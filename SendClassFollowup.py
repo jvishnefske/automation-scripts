@@ -2,12 +2,11 @@
 """E-mail a survey link to everyone who checked in to a class during the past week."""
 
 import logging
-import os
 from datetime import datetime, timedelta
 from urllib.parse import quote_plus
 
 from automationscript import Script, connect_wild_apricot
-from automationscript.config import state_path
+from state_store import StateStore
 from wildapricot_api import WaApiClient
 
 log = logging.getLogger(__name__)
@@ -34,21 +33,10 @@ class ChildScript(Script):
         self.mailer.setDisplayName("MakeICT Events")
         self.mailer.setFromAddress("events-monitor@makeict.org")
         self.WA_API = connect_wild_apricot(WaApiClient(), self.config.get("api", "key"))
-        self.processed_filename = state_path(self.config, "followup_processed.txt")
-
-    def WriteProcessedID(self, registration_id):
-        with open(self.processed_filename, "a") as f:
-            f.write(f"{int(registration_id)}\n")
-
-    def ReadProcessedIDs(self):
-        if not os.path.exists(self.processed_filename):
-            return set()
-        with open(self.processed_filename) as f:
-            return {int(line) for line in (raw.strip() for raw in f) if line.isdigit()}
 
     def SendSurveys(self, now=None):
         now = now or datetime.now().astimezone()
-        processed_ids = self.ReadProcessedIDs()
+        self.state = StateStore()
         start_date = (now - timedelta(days=7)).replace(hour=0, minute=0, second=0)
         end_date = (now - timedelta(days=1)).replace(hour=23, minute=59, second=59)
         with open(self.config.get("files", "classSurveyRequest")) as handle:
@@ -61,7 +49,8 @@ class ChildScript(Script):
                 if not reg.get("Email"):
                     log.info("Registration %s has no e-mail address", reg["Id"])
                     continue
-                if reg["Id"] in processed_ids:
+                survey_key = f"survey-{int(reg['Id'])}"
+                if self.state.get(survey_key):
                     continue
                 replacements = {
                     "FirstName": reg.get("FirstName", ""),
@@ -69,8 +58,7 @@ class ChildScript(Script):
                     "SurveyLink": link,
                 }
                 self.mailer.SendTemplate(reg["Email"], template, replacements, test=self.debug)
-                self.WriteProcessedID(reg["Id"])
-                processed_ids.add(reg["Id"])
+                self.state.save(survey_key, True)
                 sent += 1
         log.info("Sent %d class surveys", sent)
         return sent

@@ -1,0 +1,24 @@
+[Unit]
+Description=Dapr sidecar of automation-scripts (state store)
+# It shares the Dispatcher's network namespace, so it starts and stops with it.
+BindsTo=automation-scripts.service
+After=automation-scripts.service
+
+[Container]
+ContainerName=automation-scripts-dapr
+Image=docker.io/daprio/daprd:1.19.3@sha256:fdc1337c9e237cb5ff5a4fe394221b79d7456cee96de6440b35d7845f636a997
+Exec=/daprd --app-id automation-scripts --resources-path /components --dapr-listen-addresses 127.0.0.1 --dapr-internal-grpc-listen-address 127.0.0.1 --enable-metrics=false
+Network=container:automation-scripts
+Volume=/etc/makeict/automation-scripts-statestore.yaml:/components/statestore.yaml:ro,Z
+Volume=automation-scripts-state:/var/lib/automation-scripts:U,Z
+UserNS=auto
+User=10001
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=automation-scripts.service

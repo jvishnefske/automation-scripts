@@ -10,6 +10,7 @@ configMapGenerator:
   - name: automation-scripts-config
     files:
       - config.ini
+      - statestore.yaml
 # publish.yml rewrites digest with the sha256 of the image it just built and signed.
 images:
   - name: ghcr.io/jvishnefske/automation-scripts

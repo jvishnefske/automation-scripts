@@ -1,0 +1,16 @@
+[Unit]
+Description=Dapr sidecar of automation-scripts (state store)
+
+[Service]
+User=@USER@
+StateDirectory=automation-scripts
+EnvironmentFile=@WORKDIR@/dapr.env
+ExecStart=/usr/local/bin/daprd --app-id automation-scripts --resources-path @WORKDIR@/deploy \
+  --dapr-listen-addresses 127.0.0.1 --dapr-internal-grpc-listen-address 127.0.0.1 --enable-metrics=false
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -3,7 +3,7 @@
 Settings live in an INI file (``config.ini`` in the working directory, or the path in
 ``AUTOMATION_CONFIG``).  Any option can be overridden from the environment with
 ``AUTOMATION__<SECTION>__<OPTION>`` (case-insensitive), which is how secrets such as the
-Wild Apricot key, the SMTP password and the database password are supplied in the
+Wild Apricot key and the SMTP password are supplied in the
 container (``EnvironmentFile=/etc/makeict/automation-scripts.env``) without being written
 to a file.
 """
@@ -49,10 +49,3 @@ def enter_install_directory(config):
     directory = config.get("files", "installDirectory", fallback=None)
     if directory:
         os.chdir(directory)
-
-
-def state_path(config, filename):
-    """Where scripts keep their small state files (``[files] stateDirectory``, default cwd)."""
-    directory = config.get("files", "stateDirectory", fallback=".")
-    os.makedirs(directory, exist_ok=True)
-    return os.path.join(directory, filename)

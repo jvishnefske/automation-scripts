@@ -1,11 +1,12 @@
 [Unit]
 Description=MakeICT automation scripts (Dispatcher)
-Wants=network-online.target
-After=network-online.target mariadb.service
+Wants=network-online.target automation-scripts-dapr.service
+After=network-online.target automation-scripts-dapr.service
 
 [Service]
 User=@USER@
 WorkingDirectory=@WORKDIR@
+EnvironmentFile=@WORKDIR@/dapr.env
 ExecStart=@PYTHON@ @WORKDIR@/Dispatcher.py
 Restart=always
 NoNewPrivileges=true

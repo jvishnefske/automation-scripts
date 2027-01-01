@@ -18,8 +18,8 @@ kubectl -n automation-scripts create secret generic automation-scripts-env \
 kubectl apply -f flux/bootstrap/automation-scripts.yaml
 ```
 
-Non-secret settings live in `app/config.ini`. The registration monitor needs a MariaDB
-reachable at `[database] host`; it is not part of this bundle.
+Non-secret settings live in `app/config.ini`. A Dapr sidecar container in the
+same pod keeps the scripts' state on the PVC (`app/statestore.yaml`); the cluster itself needs no Dapr.
 ## makeict.org services on an mvc (Istio) cluster
 
 `makeict/` deploys `www`, `talk` (Discourse) and `wiki` (MediaWiki) into namespace `makeict`
