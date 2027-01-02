@@ -28,7 +28,3 @@ images:
   - name: ghcr.io/jvishnefske/automation-scripts-wiki
     newName: localhost/makeict-wiki
     newTag: preview
-  # PostgreSQL 18.7, the version flux/makeict-db runs.
-  - name: makeict-preview-postgres
-    newName: docker.io/library/postgres
-    digest: sha256:e36f9d7e8a6e720033ec2c0e2592d0bcbdd805a9dc76f03345ff107388c4af79

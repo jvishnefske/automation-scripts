@@ -1,6 +1,7 @@
 # wiki: MediaWiki on PostgreSQL (CloudNativePG cluster wiki-pg, flux/makeict-db).
 #  - image: the official mediawiki image plus the PHP pgsql driver (wiki-image/Dockerfile; the
-#    official image has only mysqli and sqlite), built and pinned by publish.yml; Apache on :80;
+#    official image has only mysqli and sqlite), built and pinned by publish.yml; Apache runs
+#    as www-data (uid 33) on :8080;
 #  - LocalSettings.php is a ConfigMap with no secrets: it reads the DB password and derives the
 #    session keys from env, and that env comes from Secret wiki-pg-app, which the CNPG operator
 #    generates at provisioning (nothing to create by hand, nothing in git);
@@ -69,6 +70,9 @@ spec:
         traffic.sidecar.istio.io/excludeOutboundPorts: "5432"
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        # www-data, the image's user: lets it write uploads to the images volume.
+        fsGroup: 33
       initContainers:
         # Create the schema once. The installer refuses to run beside a LocalSettings.php, so the
         # real one is mounted at /config here and only the "is it installed?" query reads it; the
@@ -104,11 +108,11 @@ spec:
           env: *dbenv
           ports:
             - name: http
-              containerPort: 80
+              containerPort: 8080
           readinessProbe:
             httpGet:
               path: /index.php?title=Special:Version
-              port: 80
+              port: 8080
             initialDelaySeconds: 15
             periodSeconds: 10
           resources:
@@ -140,4 +144,4 @@ spec:
     - name: http-web
       appProtocol: http
       port: 80
-      targetPort: 80
+      targetPort: 8080

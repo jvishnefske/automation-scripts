@@ -40,7 +40,8 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: postgres
-          image: makeict-preview-postgres
+          # PostgreSQL 18.7, the version flux/makeict-db runs.
+          image: docker.io/library/postgres:18.7-alpine@sha256:e36f9d7e8a6e720033ec2c0e2592d0bcbdd805a9dc76f03345ff107388c4af79
           imagePullPolicy: IfNotPresent
           env:
             - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: preview-pg-superuser, key: password}}}
