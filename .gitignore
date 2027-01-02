@@ -8,3 +8,5 @@ coverage.xml
 .ruff_cache/
 fuzz/work/
 fuzz/artifacts/
+# Random per-run credentials for the pre-merge preview (gen-preview-secrets.sh).
+flux/makeict-preview/*.env

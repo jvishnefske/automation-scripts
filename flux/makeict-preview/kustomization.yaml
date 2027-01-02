@@ -1,0 +1,34 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+# Pre-merge preview only (ci.yml job cloud-status, `mvc preview` on a throwaway kind cluster).
+# Never reconciled by Flux: no bootstrap Kustomization points here.
+#
+# flux/makeict as deployed, plus what the cluster gives it out of band:
+#  - PostgreSQL: production uses CloudNativePG (flux/makeict-db), which kind does not have.
+#    preview-pg.yaml is one throwaway server that gives talk and wiki the same contract: a
+#    non-superuser owner per database and the Secrets talk-pg-app / wiki-pg-app;
+#  - those Secrets come from *.env files that gen-preview-secrets.sh writes with random
+#    passwords on each run (never committed);
+#  - the wiki image is built in the same job and loaded into kind, as publish.yml has not
+#    pushed this commit's image yet.
+namespace: makeict
+resources:
+  - ../makeict
+  - preview-pg.yaml
+generatorOptions:
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: talk-pg-app
+    envs: [talk-pg-app.env]
+  - name: wiki-pg-app
+    envs: [wiki-pg-app.env]
+  - name: preview-pg-superuser
+    envs: [preview-pg-superuser.env]
+images:
+  - name: ghcr.io/jvishnefske/automation-scripts-wiki
+    newName: localhost/makeict-wiki
+    newTag: preview
+  # PostgreSQL 18.7, the version flux/makeict-db runs.
+  - name: makeict-preview-postgres
+    newName: docker.io/library/postgres
+    digest: sha256:e36f9d7e8a6e720033ec2c0e2592d0bcbdd805a9dc76f03345ff107388c4af79
