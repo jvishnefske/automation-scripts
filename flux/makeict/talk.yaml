@@ -41,6 +41,10 @@ spec:
             - {name: DISCOURSE_DATABASE_PASSWORD, valueFrom: {secretKeyRef: {name: talk-pg-app, key: password}}}
             - {name: DISCOURSE_REDIS_HOST, value: talk-redis}
             - {name: DISCOURSE_REDIS_PORT_NUMBER, value: "6379"}
+            # The image ships its JavaScript assets compiled. The default full precompile on every
+            # first start was OOM-killed at 2Gi and at 4Gi when tested; "no" only
+            # fills the stylesheet cache in the database.
+            - {name: DISCOURSE_PRECOMPILE_ASSETS, value: "no"}
           envFrom:
             - secretRef:
                 name: makeict-talk-env

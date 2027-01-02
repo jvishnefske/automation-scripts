@@ -52,7 +52,7 @@ jobs:
         run: python -W error::DeprecationWarning -c "import Dispatcher, WaiverCheck, RegistrationMonitor, SendClassFollowup, ArchiveInactive, SyncDiscourseGroups, PayCalc, UpcomingEvents"
 
       - name: Shell scripts
-        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh ci/test-state-store.sh
+        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh ci/test-state-store.sh ci/test-preview-secrets.sh ci/test-screenshots.sh flux/makeict-preview/gen-preview-secrets.sh screenshots/capture.sh screenshots/gallery.sh
 
       - name: Dependency audit (pip-audit)
         run: pip-audit --strict --disable-pip -r /tmp/requirements.txt
@@ -81,11 +81,22 @@ jobs:
           persist-credentials: false
       - name: pull.sh end to end with stub tools
         run: sh ci/test-pull.sh "$PWD" automation-scripts ghcr.io/jvishnefske/automation-scripts
+      - name: capture.sh end to end with a stub browser
+        run: sh ci/test-screenshots.sh "$PWD"
       - name: Validate makeict mesh manifests against mvc-infra
         uses: jvishnefske/minimal-viable-cloud@main
         with:
           command: validate
           manifests-path: flux/makeict
+          comment-on-pr: "false"
+      - name: Preview credentials are random per run and never tracked
+        run: sh ci/test-preview-secrets.sh "$PWD"
+      - name: Validate the pre-merge preview bundle against mvc-infra
+        run: sh flux/makeict-preview/gen-preview-secrets.sh
+      - uses: jvishnefske/minimal-viable-cloud@main
+        with:
+          command: validate
+          manifests-path: flux/makeict-preview
           comment-on-pr: "false"
       - name: CNPG database manifests render and carry no static passwords
         run: |
@@ -99,9 +110,11 @@ jobs:
 
   cloud-status:
     # A preview for pull requests; publishing a push to master doesn't wait for it.
+    # flux/makeict on a throwaway kind + Istio cluster. Fails unless every workload is Ready and
+    # every route in screenshots/sites.tsv answers through the ingress gateway.
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: write
@@ -109,15 +122,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Throwaway database credentials for the preview
+        run: sh flux/makeict-preview/gen-preview-secrets.sh
+      - name: Build this commit's wiki image (loaded into the preview cluster, not pushed)
+        run: docker build --tag localhost/makeict-wiki:preview flux/makeict/wiki-image
       - name: Pre-merge Cloud Status preview
         uses: jvishnefske/minimal-viable-cloud@main
         with:
           command: preview
-          manifests-path: flux/makeict
+          manifests-path: flux/makeict-preview
           workload-namespace: makeict
           probe-file: screenshots/sites.tsv
-          wait-timeout: 90s
+          load-images: localhost/makeict-wiki:preview
+          # Per workload. Discourse pulls a 2.5 GB image, then migrates its database.
+          wait-timeout: 15m
+          keep-cluster: "true"
           comment-title: "MakeICT Cloud Status (pre-merge)"
           write-summary: "true"
           comment-on-pr: auto
-          fail-on-error: "false"
+          fail-on-error: "true"
+      - name: Why a workload is not Ready
+        if: failure()
+        run: |
+          kubectl -n makeict get pods -o wide || exit 0
+          kubectl -n makeict get events --sort-by=.lastTimestamp | tail -n 40
+          for pod in $(kubectl -n makeict get pods -o name); do
+            echo "::group::$pod"
+            kubectl -n makeict logs "$pod" --all-containers --prefix --tail=60 || true
+            echo "::endgroup::"
+          done

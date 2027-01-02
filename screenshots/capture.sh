@@ -3,6 +3,10 @@
 # Usage: capture.sh [sites.tsv] [outdir]
 # Writes <outdir>/<name>-mobile.png (390px phone view) and <name>.png (desktop) per site and <outdir>/summary.md.
 # Exit 0 if at least one screenshot was taken, 1 if none were.
+# An in-cluster host (*.svc, *.svc.cluster.local) only resolves inside the cluster: from a
+# runner it is reached through the ingress gateway, so it needs an ingress address (column 3
+# or SCREENSHOT_INGRESS_ADDR). Without one the site is reported failed at once, not after a
+# 60 s browser timeout per view.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -47,10 +51,23 @@ shoot() {
   rm -rf "$profile"
 }
 
+# skip <name> <url> <label> <reason>: record a view that was not attempted.
+skip() {
+  echo "FAIL $1 $2 $4"
+  printf '| %s | %s | %s | failed: %s |\n' "$1" "$3" "$2" "$4" >> "$summary"
+  fail=$((fail + 1))
+}
+
 while IFS=$'\t' read -r name url addr _ || [ -n "$name" ]; do
   case $name in ''|'#'*) continue ;; esac
   host=${url#*://}; host=${host%%/*}; host=${host%%:*}
   addr=${addr:-${SCREENSHOT_INGRESS_ADDR:-}}
+  if [ -z "$addr" ] && [[ "$host" =~ \.svc(\.cluster\.local)?$ ]]; then
+    reason='no ingress address for an in-cluster host (set SCREENSHOT_INGRESS_ADDR)'
+    skip "$name-mobile" "$url" mobile "$reason"
+    skip "$name" "$url" desktop "$reason"
+    continue
+  fi
   if [ -n "${SCREENSHOT_INGRESS_PORT:-}" ] && [[ "$url" =~ ^(https?://[^/:]+)(/.*)?$ ]]; then
     url="${BASH_REMATCH[1]}:${SCREENSHOT_INGRESS_PORT}${BASH_REMATCH[2]}"
   fi
