@@ -11,9 +11,11 @@ random_password() {
     od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
 }
 
-app_secret() { # cluster, role and database name
+app_secret() {
+    cluster=$1
+    owner=$2 # role and database share the name, as in flux/makeict-db
     printf 'username=%s\npassword=%s\nhost=%s-rw\nport=5432\ndbname=%s\n' \
-        "$2" "$(random_password)" "$1" "$2" > "$out/$1-app.env"
+        "$owner" "$(random_password)" "$cluster" "$owner" > "$out/$cluster-app.env"
 }
 
 app_secret talk-pg discourse

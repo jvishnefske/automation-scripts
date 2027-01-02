@@ -92,6 +92,22 @@ def test_wiki_runs_on_the_postgres_schema_its_installer_creates():
     assert 'FROM docker.io/library/mediawiki:1.43.0@sha256:' in dockerfile
 
 
+def test_wiki_serves_as_an_unprivileged_user():
+    dockerfile = (ROOT / 'wiki-image/Dockerfile').read_text()
+    assert dockerfile.rstrip().endswith('USER www-data')
+    assert 'Listen 8080' in dockerfile
+    _, documents = _documents(ROOT)
+    pod = _pod_specs(documents)['wiki']['spec']
+    assert pod['securityContext'] == {'fsGroup': 33}
+    container = pod['containers'][0]
+    assert container['ports'] == [{'name': 'http', 'containerPort': 8080}]
+    assert container['readinessProbe']['httpGet']['port'] == 8080
+    service = next(doc for doc in documents if doc['kind'] == 'Service' and doc['metadata']['name'] == 'wiki')
+    # The mesh route keeps pointing at port 80 of the Service.
+    assert service['spec']['ports'][0]['port'] == 80
+    assert service['spec']['ports'][0]['targetPort'] == 8080
+
+
 def test_talk_does_not_recompile_assets_at_start():
     _, documents = _documents(ROOT)
     env = _pod_specs(documents)['talk']['spec']['containers'][0]['env']
@@ -122,6 +138,7 @@ def test_preview_supplies_what_the_bundle_expects_from_the_cluster():
     assert database['spec']['automountServiceAccountToken'] is False
     assert 'volumes' in database['spec']
     assert all('persistentVolumeClaim' not in volume for volume in database['spec']['volumes'])
+    assert '@sha256:' in database['spec']['containers'][0]['image']
     services = {doc['metadata']['name']: doc for doc in preview_documents if doc['kind'] == 'Service'}
     # The hosts gen-preview-secrets.sh writes, as CloudNativePG names its read-write Service.
     assert set(services) == {'talk-pg-rw', 'wiki-pg-rw'}
