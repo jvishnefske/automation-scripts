@@ -118,8 +118,83 @@ jobs:
           cosign sign --yes "${ARTIFACT}@${DIGEST}"
           echo "Published ${ARTIFACT}@${DIGEST}" >> "$GITHUB_STEP_SUMMARY"
 
+  wiki-image:
+    # MediaWiki with the PostgreSQL driver (flux/makeict/wiki-image). Tagged by the Dockerfile's
+    # hash and built only when that changes, so an unrelated merge doesn't change the digest
+    # pinned into the bundle and restart the wiki.
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image name and whether this Dockerfile is already published
+        id: names
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          image="ghcr.io/${OWNER,,}/${REPO,,}-wiki"
+          tag="src-$(sha256sum flux/makeict/wiki-image/Dockerfile | cut -c1-16)"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if existing=$(docker buildx imagetools inspect "${image}:${tag}" --format '{{json .Manifest.Digest}}' 2>/dev/null); then
+            echo "existing=$(tr -d '"' <<< "$existing")" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build and push
+        id: build
+        if: steps.names.outputs.existing == ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: flux/makeict/wiki-image
+          push: true
+          provenance: mode=max
+          sbom: true
+          tags: |
+            ${{ steps.names.outputs.image }}:${{ steps.names.outputs.tag }}
+            ${{ steps.names.outputs.image }}:main
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Digest to pin
+        id: digest
+        env:
+          EXISTING: ${{ steps.names.outputs.existing }}
+          BUILT: ${{ steps.build.outputs.digest }}
+        run: |
+          digest="${EXISTING:-$BUILT}"
+          case "$digest" in sha256:[0-9a-f]*) ;; *) echo "bad digest: $digest" >&2; exit 1;; esac
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      - name: Sign image by digest (keyless)
+        if: steps.names.outputs.existing == ''
+        env:
+          IMAGE: ${{ steps.names.outputs.image }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: cosign sign --yes "${IMAGE}@${DIGEST}"
+
   flux-artifact:
-    needs: image
+    needs: [image, wiki-image]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -146,6 +221,14 @@ jobs:
           case "$DIGEST" in sha256:[0-9a-f]*) ;; *) echo "bad digest: $DIGEST" >&2; exit 1;; esac
           sed -i -E "s/digest: sha256:[0-9a-f]{64}/digest: ${DIGEST}/" flux/app/kustomization.yaml
           grep -q "digest: ${DIGEST}" flux/app/kustomization.yaml
+
+      - name: Pin the wiki image digest into the bundle
+        env:
+          DIGEST: ${{ needs.wiki-image.outputs.digest }}
+        run: |
+          case "$DIGEST" in sha256:[0-9a-f]*) ;; *) echo "bad digest: $DIGEST" >&2; exit 1;; esac
+          sed -i -E "s/digest: sha256:0{64}/digest: ${DIGEST}/" flux/makeict/kustomization.yaml
+          grep -q "digest: ${DIGEST}" flux/makeict/kustomization.yaml
 
       - name: Log in to ghcr.io
         env:

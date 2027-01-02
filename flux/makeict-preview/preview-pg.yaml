@@ -1,0 +1,89 @@
+# Throwaway PostgreSQL for the pre-merge preview; see kustomization.yaml. No volume: the data
+# goes away with the pod. Like the CloudNativePG pods it is not sidecar-injected (the apps
+# exclude port 5432 from their sidecars).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: preview-pg-init
+data:
+  # Sourced once by the image's entrypoint on first start. Mirrors flux/makeict-db: each app
+  # owns its database without being a superuser, and Discourse's extensions already exist.
+  init.sh: |
+    create_app_db() {
+      psql -v ON_ERROR_STOP=1 -U postgres -v user="$1" -v pass="$2" -v db="$3" <<'SQL'
+    CREATE ROLE :"user" LOGIN PASSWORD :'pass';
+    CREATE DATABASE :"db" OWNER :"user";
+    SQL
+    }
+    create_app_db "$TALK_USER" "$TALK_PASSWORD" "$TALK_DB"
+    create_app_db "$WIKI_USER" "$WIKI_PASSWORD" "$WIKI_DB"
+    psql -v ON_ERROR_STOP=1 -U postgres -d "$TALK_DB" -c 'CREATE EXTENSION hstore' -c 'CREATE EXTENSION pg_trgm'
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: preview-pg
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: preview-pg
+  template:
+    metadata:
+      labels:
+        app: preview-pg
+      annotations:
+        sidecar.istio.io/inject: "false"
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: makeict-preview-postgres
+          imagePullPolicy: IfNotPresent
+          env:
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: preview-pg-superuser, key: password}}}
+            - {name: TALK_USER, valueFrom: {secretKeyRef: {name: talk-pg-app, key: username}}}
+            - {name: TALK_PASSWORD, valueFrom: {secretKeyRef: {name: talk-pg-app, key: password}}}
+            - {name: TALK_DB, valueFrom: {secretKeyRef: {name: talk-pg-app, key: dbname}}}
+            - {name: WIKI_USER, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: username}}}
+            - {name: WIKI_PASSWORD, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: password}}}
+            - {name: WIKI_DB, valueFrom: {secretKeyRef: {name: wiki-pg-app, key: dbname}}}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            # TCP, not the unix socket: the entrypoint's init-time server listens only on the socket.
+            exec:
+              command: [pg_isready, -h, 127.0.0.1, -U, postgres]
+            periodSeconds: 3
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: init
+          configMap:
+            name: preview-pg-init
+---
+# The host names CloudNativePG puts in <cluster>-app (key host).
+apiVersion: v1
+kind: Service
+metadata:
+  name: talk-pg-rw
+spec:
+  selector:
+    app: preview-pg
+  ports:
+    - {name: tcp-postgres, port: 5432, targetPort: 5432}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wiki-pg-rw
+spec:
+  selector:
+    app: preview-pg
+  ports:
+    - {name: tcp-postgres, port: 5432, targetPort: 5432}

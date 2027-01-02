@@ -1,10 +1,10 @@
 # wiki: MediaWiki on PostgreSQL (CloudNativePG cluster wiki-pg, flux/makeict-db).
-# ASSUMPTIONS to confirm before first sync:
-#  - official mediawiki image (Apache on :80);
+#  - image: the official mediawiki image plus the PHP pgsql driver (wiki-image/Dockerfile; the
+#    official image has only mysqli and sqlite), built and pinned by publish.yml; Apache on :80;
 #  - LocalSettings.php is a ConfigMap with no secrets: it reads the DB password and derives the
 #    session keys from env, and that env comes from Secret wiki-pg-app, which the CNPG operator
 #    generates at provisioning (nothing to create by hand, nothing in git);
-#  - first start runs maintenance/install.php (initContainer) only when the schema is empty;
+#  - first start runs the installer (initContainer) only when the schema is empty;
 #  - images/ uploads live on PVC makeict-wiki-images.
 apiVersion: v1
 kind: ConfigMap
@@ -24,6 +24,8 @@ data:
     $wgDBserver = getenv( 'WIKI_DB_host' );
     $wgDBport = getenv( 'WIKI_DB_port' );
     $wgDBname = getenv( 'WIKI_DB_dbname' );
+    # The installer puts its tables in this schema, not in public.
+    $wgDBmwschema = "mediawiki";
     $wgDBuser = getenv( 'WIKI_DB_user' );
     $wgDBpassword = getenv( 'WIKI_DB_password' );
     # Stable per-database secrets, derived from the generated DB password: rotating the password
@@ -68,9 +70,10 @@ spec:
     spec:
       automountServiceAccountToken: false
       initContainers:
-        # Create the schema once. install.php writes its own LocalSettings.php to /tmp (the
-        # real one is mounted only in the main container), and the admin password is random and
-        # discarded: reset it with maintenance/run.php changePassword.
+        # Create the schema once. The installer refuses to run beside a LocalSettings.php, so the
+        # real one is mounted at /config here and only the "is it installed?" query reads it; the
+        # installer writes its own to /tmp. The admin password is random and discarded: reset it
+        # with maintenance/run.php changePassword.
         - name: install-schema
           image: makeict-wiki
           imagePullPolicy: IfNotPresent
@@ -84,13 +87,15 @@ spec:
           args:
             - |
               export PGPASSWORD="$WIKI_DB_password"
-              if php maintenance/run.php sql --query "select 1 from page limit 1" >/dev/null 2>&1; then exit 0; fi
+              if MW_CONFIG_FILE=/config/LocalSettings.php \
+                php maintenance/run.php sql --query "select 1 from page limit 1" >/dev/null 2>&1; then exit 0; fi
               php maintenance/run.php install --confpath /tmp --dbtype postgres \
                 --dbserver "$WIKI_DB_host" --dbport "$WIKI_DB_port" --dbname "$WIKI_DB_dbname" \
                 --dbuser "$WIKI_DB_user" --dbpass "$WIKI_DB_password" \
                 --server "http://wiki.makeict.org" --scriptpath "" \
                 --pass "$(head -c 24 /dev/urandom | base64 | tr -d '/+=')" MakeICT admin
           volumeMounts:
+            - {name: localsettings, mountPath: /config, readOnly: true}
             - {name: images, mountPath: /var/www/html/images}
       containers:
         - name: wiki
@@ -118,8 +123,8 @@ spec:
               mountPath: /var/www/html/images
       volumes:
         - name: localsettings
-          secret:
-            secretName: makeict-wiki-localsettings
+          configMap:
+            name: makeict-wiki-localsettings
         - name: images
           persistentVolumeClaim:
             claimName: makeict-wiki-images
