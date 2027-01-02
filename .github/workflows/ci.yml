@@ -125,7 +125,7 @@ jobs:
       - name: Build this commit's wiki image (loaded into the preview cluster, not pushed)
         run: docker build --tag localhost/makeict-wiki:preview flux/makeict/wiki-image
       - name: Pre-merge Cloud Status preview
-        uses: jvishnefske/minimal-viable-cloud@feat/preview-load-images
+        uses: jvishnefske/minimal-viable-cloud@main
         with:
           command: preview
           manifests-path: flux/makeict-preview
