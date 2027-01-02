@@ -1,9 +1,9 @@
 name: Site screenshots
 
-# Runs on the self-hosted runner on rainier (LAN, NixOS). This repo is public,
-# so the job never runs for pull requests: only pushes to master, the schedule
-# and manual dispatch, all of which need write access. Fork PR workflows need
-# maintainer approval (repo setting: all external contributors).
+# Screenshots of talk, www and wiki as master deploys them. There is no standing cluster to
+# browse, so the job boots the same throwaway kind + Istio preview as the pre-merge check
+# (ci.yml, job cloud-status) and screenshots the routes through its ingress gateway.
+# Never runs for pull requests: pushes to master, the schedule and manual dispatch only.
 on:
   push:
     branches: [master]
@@ -24,24 +24,51 @@ concurrency:
 jobs:
   capture:
     if: github.repository == 'jvishnefske/automation-scripts' && github.event_name != 'pull_request'
-    runs-on: [rainier, screenshots]
-    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Discover Istio ingress via mvc
-        id: mvc-status
-        if: ${{ vars.SCREENSHOT_INGRESS_ADDR == '' }}
+      # The next three steps are the preview of ci.yml's cloud-status job
+      # (tests/test_screenshots.py keeps the two in step).
+      - name: Throwaway database credentials for the preview
+        run: sh flux/makeict-preview/gen-preview-secrets.sh
+      - name: Build this commit's wiki image (loaded into the preview cluster, not pushed)
+        run: docker build --tag localhost/makeict-wiki:preview flux/makeict/wiki-image
+      - name: Boot the preview cluster
+        id: preview
         uses: jvishnefske/minimal-viable-cloud@main
         with:
-          command: status
-          fail-on-error: "false"
+          command: preview
+          manifests-path: flux/makeict-preview
+          workload-namespace: makeict
+          probe-file: screenshots/sites.tsv
+          load-images: localhost/makeict-wiki:preview
+          # Per workload. Discourse pulls a 2.5 GB image, then migrates its database.
+          wait-timeout: 15m
+          keep-cluster: "true"
+          comment-title: "MakeICT Cloud Status (master)"
+          write-summary: "true"
+          comment-on-pr: "false"
+          fail-on-error: "true"
+      # Also after a NOT READY preview: the gallery then shows what did come up.
       - name: Take screenshots
+        if: ${{ !cancelled() }}
         env:
-          SCREENSHOT_INGRESS_ADDR: ${{ vars.SCREENSHOT_INGRESS_ADDR || steps.mvc-status.outputs.ingress-address }}
-          SCREENSHOT_INGRESS_PORT: ${{ vars.SCREENSHOT_INGRESS_PORT || steps.mvc-status.outputs.ingress-port }}
+          SCREENSHOT_INGRESS_ADDR: ${{ steps.preview.outputs.ingress-address }}
+          SCREENSHOT_INGRESS_PORT: ${{ steps.preview.outputs.ingress-port }}
         run: bash screenshots/capture.sh screenshots/sites.tsv "$RUNNER_TEMP/screenshots"
+      - name: Why a workload is not Ready
+        if: failure()
+        run: |
+          kubectl -n makeict get pods -o wide || exit 0
+          kubectl -n makeict get events --sort-by=.lastTimestamp | tail -n 40
+          for pod in $(kubectl -n makeict get pods -o name); do
+            echo "::group::$pod"
+            kubectl -n makeict logs "$pod" --all-containers --prefix --tail=60 || true
+            echo "::endgroup::"
+          done
       - name: Job summary
         if: always()
         run: cat "$RUNNER_TEMP/screenshots/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
@@ -70,8 +97,9 @@ jobs:
           if-no-files-found: warn
   deploy:
     needs: capture
-    if: always() && needs.capture.result != 'cancelled'
-    runs-on: [rainier, screenshots]
+    # Only master publishes: a manual run on another branch stops at the artifact.
+    if: always() && needs.capture.result != 'cancelled' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       pages: write

@@ -50,5 +50,8 @@ per service. `bootstrap/makeict-mesh.yaml` follows the same signed artifact as a
   reconciles that directory. `makeict-db/` itself is not exercised before merge.
 - Screenshots by Istio service name (`talk.png`, `www.png`, `wiki.png`), browsing the in-mesh
   host, not `*.makeict.org`: `SCREENSHOT_INGRESS_ADDR=127.0.0.1 SCREENSHOT_INGRESS_PORT=8080 bash screenshots/capture.sh screenshots/sites.tsv`.
+  Those names resolve only inside a cluster, so without an ingress address the script fails at
+  once and says so. `screenshots.yml` (master, daily) boots the same preview as `cloud-status`
+  and publishes what it serves to https://jvishnefske.github.io/automation-scripts/.
 
 Run only one of the Podman host (`deploy/`) or the cluster at a time: two Dispatchers would double-send mail.

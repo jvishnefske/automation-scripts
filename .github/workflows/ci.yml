@@ -52,7 +52,7 @@ jobs:
         run: python -W error::DeprecationWarning -c "import Dispatcher, WaiverCheck, RegistrationMonitor, SendClassFollowup, ArchiveInactive, SyncDiscourseGroups, PayCalc, UpcomingEvents"
 
       - name: Shell scripts
-        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh ci/test-state-store.sh ci/test-preview-secrets.sh flux/makeict-preview/gen-preview-secrets.sh
+        run: shellcheck install.sh deploy/pull.sh ci/test-pull.sh ci/test-state-store.sh ci/test-preview-secrets.sh ci/test-screenshots.sh flux/makeict-preview/gen-preview-secrets.sh screenshots/capture.sh screenshots/gallery.sh
 
       - name: Dependency audit (pip-audit)
         run: pip-audit --strict --disable-pip -r /tmp/requirements.txt
@@ -81,6 +81,8 @@ jobs:
           persist-credentials: false
       - name: pull.sh end to end with stub tools
         run: sh ci/test-pull.sh "$PWD" automation-scripts ghcr.io/jvishnefske/automation-scripts
+      - name: capture.sh end to end with a stub browser
+        run: sh ci/test-screenshots.sh "$PWD"
       - name: Validate makeict mesh manifests against mvc-infra
         uses: jvishnefske/minimal-viable-cloud@main
         with:
